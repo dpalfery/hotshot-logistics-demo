@@ -4,7 +4,7 @@ title: react rules
 doc-type: rule
 status: draft
 owner: unassigned
-last-reviewed: 2026-11-19
+last-reviewed: 2026-11-22
 technology: react
 ---
 
@@ -44,3 +44,9 @@ technology: react
   test, never after waiting for something that may already have resolved it.
 - A mock change one test needs is made inside that test. Never change shared setup
   (`setupBasicMocks` or a shared flag) for one test.
+
+## End-to-end browsers
+
+- Which browsers the end-to-end tests run on is a project decision, recorded here:
+  `browsers: chromium, firefox, webkit`. A task gate and the review's end-to-end gate run every
+  browser on that list, never a subset.
