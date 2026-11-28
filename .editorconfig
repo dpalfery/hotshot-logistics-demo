@@ -254,3 +254,9 @@ resharper_unused_member_local_highlighting = warning
 resharper_unused_parameter_local_highlighting = warning
 resharper_use_collection_expression_highlighting = none
 
+
+# Test methods are invoked by the test runner, never by a caller that could pass null, so the
+# public-argument guard of CS-004 (CA1062) does not apply to test code. Every other ratcheted
+# analyzer is set in analyzers/*.globalconfig, not here.
+[{5-Test/**.cs,7-Deployment/DbSetup/HotshotLogistics.DbSetup.Tests/**.cs}]
+dotnet_diagnostic.CA1062.severity = none

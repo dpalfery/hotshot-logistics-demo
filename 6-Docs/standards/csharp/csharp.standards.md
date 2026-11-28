@@ -5,7 +5,7 @@ doc-type: coding-standard
 status: current
 technology: csharp
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-28
 ---
 
 # C# coding standard
@@ -240,6 +240,18 @@ Database provisioning: see the [DbSetup onboarding guide](../../dbsetup/onboardi
 Adding an id to `NoWarn` is a repository-wide decision and needs a reason you can state
 in the file (`Directory.Build.props` currently suppresses `CS1591` while `GenerateDocumentationFile`
 is enabled for `IDE0005` until a repository-wide XML-doc pass is completed).
+
+The design rules (CS-001 to CS-020 in [`csharp.rules.md`](csharp.rules.md)) name the analyzers
+that enforce them, and `analyzers/rules.globalconfig` turns those on as warnings, because
+`AnalysisMode=Default` leaves them off. An analyzer whose rule the code still breaks is held at
+suggestion in `analyzers/ratchet.globalconfig`. The change that brings an analyzer to zero deletes
+its line there, and from then on it fails the build; a line is never added back. Holding a rule at
+suggestion is not a suppression: the diagnostic still shows, and the id is not in `NoWarn`. To
+list every remaining violation as a warning without failing the build:
+
+```bash
+dotnet build HotshotLogistics.sln -c Release -p:HotshotAnalyzerAudit=true -p:TreatWarningsAsErrors=false -p:CodeAnalysisTreatWarningsAsErrors=false
+```
 
 Do not merge code that fails the build, and do not restate analyzer rules here.
 

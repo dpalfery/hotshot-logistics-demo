@@ -1,0 +1,40 @@
+# Analyzer ratchet for the C# coding standard (6-Docs/standards/csharp/csharp.rules.md).
+#
+# Each rule below enforces a written rule that the code still breaks, so it is held at
+# suggestion: it shows in the editor and fails nothing. New code follows the rule anyway.
+# When a change brings a rule to zero violations, it deletes that rule's line here, and from then
+# on the rule fails the build. Never add a line back. When no line is left, delete this file and
+# its ItemGroup in Directory.Build.props. Suggestion is not a suppression: the diagnostic still
+# shows, and the id is not in NoWarn.
+#
+# To list every remaining violation as a warning without failing the build:
+#   dotnet build HotshotLogistics.sln -c Release -p:HotshotAnalyzerAudit=true -p:TreatWarningsAsErrors=false -p:CodeAnalysisTreatWarningsAsErrors=false
+#
+# global_level 200 outranks analyzers/rules.globalconfig. .editorconfig outranks this file, so a
+# ratcheted id must not be set above suggestion there. The one deliberate .editorconfig entry is
+# CA1062 set to none for test code: the test runner calls those methods, so no caller passes null.
+is_global = true
+global_level = 200
+
+# CS-002 one responsibility.
+dotnet_diagnostic.CA1502.severity = suggestion
+dotnet_diagnostic.CA1506.severity = suggestion
+
+# CS-003 encapsulated and immutable.
+dotnet_diagnostic.CA2227.severity = suggestion
+
+# CS-004 null-safe.
+dotnet_diagnostic.CA1062.severity = suggestion
+
+# CS-005 catch discipline.
+dotnet_diagnostic.CA1031.severity = suggestion
+
+# CS-008 explicit comparison and culture. CA1309 and CA1310 are clean and are not held here.
+dotnet_diagnostic.CA1304.severity = suggestion
+dotnet_diagnostic.CA1305.severity = suggestion
+dotnet_diagnostic.CA1307.severity = suggestion
+dotnet_diagnostic.CA1311.severity = suggestion
+
+# CS-011 disposal.
+dotnet_diagnostic.CA1001.severity = suggestion
+dotnet_diagnostic.CA1063.severity = suggestion
