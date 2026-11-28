@@ -677,6 +677,7 @@ test.describe('Dashboard Overview', () => {
       await page.reload();
       const pendingCard = page.getByRole('group', { name: 'Job status counts' }).getByTestId('stats-card').filter({ hasText: 'Pending' });
       await expect(pendingCard.getByTestId('loading-spinner')).toBeVisible();
+      await expect.poll(() => pendingReads).toBe(1);
       await expect.poll(() => signalR.handshakeRequests()).toBe(1);
 
       signalR.releaseHandshake();
