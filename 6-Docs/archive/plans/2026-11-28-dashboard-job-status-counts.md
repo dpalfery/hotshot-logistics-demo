@@ -2,7 +2,7 @@
 id: plans/2026-11-28-dashboard-job-status-counts
 title: Dashboard job status counts
 doc-type: plan
-status: needs-review
+status: archived
 component: admin-dashboard
 owner: unassigned
 last-reviewed: 2026-11-28
@@ -15,7 +15,7 @@ impact-components:
 
 # Dashboard job status counts
 
-**Status: Review required, 2026-11-28.**
+**Status: Archived, 2026-11-28.**
 
 ## Request
 
@@ -220,20 +220,20 @@ Every durable decision and the declared Design harvest are mapped below. Canonic
 
 | ID | Destination | Durable content migrated | Status |
 |---|---|---|---|
-| D1 | [Admin dashboard architecture — Error handling](../admin-dashboard/architecture.md#error-handling) | Independent exact-status jobs-page totals; one-item pages; successful zero remains numeric | Migrated. no ADR — ADR waiver: reuses the existing API contract |
-| D2 | [Admin dashboard architecture — Architecture](../admin-dashboard/architecture.md#architecture) | Job-event refresh plus initial-subscription and reconnect reconciliation | Migrated. no ADR — ADR waiver: refines established SignalR and query-client behavior |
-| D3 | [Admin dashboard architecture — Overview](../admin-dashboard/architecture.md#overview) and [Components and interfaces](../admin-dashboard/architecture.md#components-and-interfaces) | Four-card group placement and reuse of shared metric presentation | Migrated. no ADR — ADR waiver: presentation composition |
-| D4 | [Admin dashboard architecture — Overview](../admin-dashboard/architecture.md#overview) | Pending, Assigned, EnRoute, and Received are distinguishable status cards | Migrated. no ADR — ADR waiver: design-system token selection, not a lasting constraint |
-| D5 | [Admin dashboard architecture — Error handling](../admin-dashboard/architecture.md#error-handling) | Exact request contract, validated safe `totalCount`, independent safe error state | Migrated. no ADR — ADR waiver: existing API consumed as documented |
-| D6 | [Admin dashboard architecture — Architecture](../admin-dashboard/architecture.md#architecture) | Refresh cancellation and invalidation behavior prevents stale in-flight totals from winning | Migrated. no ADR — ADR waiver: query coordination implementation detail |
-| D7 | [Admin dashboard architecture — Components and interfaces](../admin-dashboard/architecture.md#components-and-interfaces) | Overview data ownership and separate rendering responsibilities | Migrated. no ADR — ADR waiver: applies the existing React responsibility standard |
-| D8 | [Admin dashboard architecture — Error handling](../admin-dashboard/architecture.md#error-handling) | Safe card errors remain the user-visible failure contract; no production browser telemetry sink is introduced | Migrated. no ADR — ADR waiver: implementation scope, not architecture |
-| D9 | [Admin dashboard architecture — Testing strategy](../admin-dashboard/architecture.md#testing-strategy) | Real HTTP/database coverage verifies all four literal persisted filters; browser requests omit the test-only tag | Migrated. no ADR — ADR waiver: verifies an existing wire contract |
-| AP1 | [Plans index](README.md) | Autonomous approval provenance is retained with this plan's execution record | Documentation waiver — the approval is historical plan evidence with no product invariant; no ADR |
-| admin-dashboard | [Admin dashboard architecture — Overview](../admin-dashboard/architecture.md#overview) | Declared design harvest for independent live status totals | Migrated. no ADR — ADR waiver: the change refines existing dashboard behavior |
+| D1 | [Admin dashboard architecture — Error handling](../../admin-dashboard/architecture.md#error-handling) | Independent exact-status jobs-page totals; one-item pages; successful zero remains numeric | Migrated. no ADR — ADR waiver: reuses the existing API contract |
+| D2 | [Admin dashboard architecture — Architecture](../../admin-dashboard/architecture.md#architecture) | Job-event refresh plus initial-subscription and reconnect reconciliation | Migrated. no ADR — ADR waiver: refines established SignalR and query-client behavior |
+| D3 | [Admin dashboard architecture — Overview](../../admin-dashboard/architecture.md#overview) and [Components and interfaces](../../admin-dashboard/architecture.md#components-and-interfaces) | Four-card group placement and reuse of shared metric presentation | Migrated. no ADR — ADR waiver: presentation composition |
+| D4 | [Admin dashboard architecture — Overview](../../admin-dashboard/architecture.md#overview) | Pending, Assigned, EnRoute, and Received are distinguishable status cards | Migrated. no ADR — ADR waiver: design-system token selection, not a lasting constraint |
+| D5 | [Admin dashboard architecture — Error handling](../../admin-dashboard/architecture.md#error-handling) | Exact request contract, validated safe `totalCount`, independent safe error state | Migrated. no ADR — ADR waiver: existing API consumed as documented |
+| D6 | [Admin dashboard architecture — Architecture](../../admin-dashboard/architecture.md#architecture) | Refresh cancellation and invalidation behavior prevents stale in-flight totals from winning | Migrated. no ADR — ADR waiver: query coordination implementation detail |
+| D7 | [Admin dashboard architecture — Components and interfaces](../../admin-dashboard/architecture.md#components-and-interfaces) | Overview data ownership and separate rendering responsibilities | Migrated. no ADR — ADR waiver: applies the existing React responsibility standard |
+| D8 | [Admin dashboard architecture — Error handling](../../admin-dashboard/architecture.md#error-handling) | Safe card errors remain the user-visible failure contract; no production browser telemetry sink is introduced | Migrated. no ADR — ADR waiver: implementation scope, not architecture |
+| D9 | [Admin dashboard architecture — Testing strategy](../../admin-dashboard/architecture.md#testing-strategy) | Real HTTP/database coverage verifies all four literal persisted filters; browser requests omit the test-only tag | Migrated. no ADR — ADR waiver: verifies an existing wire contract |
+| AP1 | [Plans index](../../plans/README.md) | Autonomous approval provenance is retained with this plan's execution record | Documentation waiver — the approval is historical plan evidence with no product invariant; no ADR |
+| admin-dashboard | [Admin dashboard architecture — Overview](../../admin-dashboard/architecture.md#overview) | Declared design harvest for independent live status totals | Migrated. no ADR — ADR waiver: the change refines existing dashboard behavior |
 
 ## Design harvest documentation impact
 
 | Harvest item | Component | Documentation impact | Impact components | Last reviewed | Status |
 |---|---|---|---|---|---|
-| Overview: independent status totals, event refresh, and connection-gap reconciliation | admin-dashboard | updated [architecture](../admin-dashboard/architecture.md) Overview, Architecture, Error handling, and Testing strategy sections | admin-dashboard | 2026-11-28 | archived |
+| Overview: independent status totals, event refresh, and connection-gap reconciliation | admin-dashboard | updated [architecture](../../admin-dashboard/architecture.md) Overview, Architecture, Error handling, and Testing strategy sections | admin-dashboard | 2026-11-28 | archived |
