@@ -353,6 +353,100 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Equal(3, all.TotalCount);
         }
 
+        [Fact]
+        public async Task GetJobs_WithNamedStatus_ReturnsFilteredTotalAcrossPages()
+        {
+            // Arrange
+            string tag = $"s{Guid.NewGuid().ToString("N")[..10]}";
+            List<Job> pending = new();
+            for (int i = 0; i < 3; i++)
+            {
+                pending.Add(await CreateOwnJobAsync(tag));
+            }
+
+            Job assigned = await CreateOwnJobAsync(tag);
+            await SetStatusAsync(assigned.Id, JobStatus.Assigned);
+
+            for (int i = 0; i < 2; i++)
+            {
+                Job enRoute = await CreateOwnJobAsync(tag);
+                await SetStatusAsync(enRoute.Id, JobStatus.EnRoute);
+            }
+
+            PagedResult<Job> initialUnfiltered = await GetPageAsync(
+                $"searchTerm={tag}&pageNumber=1&pageSize=1");
+            Assert.Equal(6, initialUnfiltered.TotalCount);
+
+            (string StatusName, JobStatus Status, int InitialCount)[] buckets =
+            [
+                ("Pending", JobStatus.Pending, 3),
+                ("Assigned", JobStatus.Assigned, 1),
+                ("EnRoute", JobStatus.EnRoute, 2),
+                ("Received", JobStatus.Received, 0),
+            ];
+
+            // Act and assert: each literal name is sent to the existing authorized jobs route.
+            foreach ((string statusName, JobStatus status, int initialCount) in buckets)
+            {
+                PagedResult<Job> page = await GetPageAsync(
+                    $"status={statusName}&pageNumber=1&pageSize=1&searchTerm={tag}");
+
+                Assert.Equal(initialCount, page.TotalCount);
+                if (initialCount == 0)
+                {
+                    Assert.Empty(page.Items);
+                }
+                else
+                {
+                    Assert.Single(page.Items);
+                    Assert.All(page.Items, job =>
+                    {
+                        Assert.Contains(tag, job.Title, StringComparison.Ordinal);
+                        Assert.Equal(status, job.Status);
+                    });
+                }
+            }
+
+            Assert.Equal(initialUnfiltered.TotalCount, buckets.Sum(bucket => bucket.InitialCount));
+
+            await SetStatusAsync(pending[0].Id, JobStatus.Received);
+
+            PagedResult<Job> movedUnfiltered = await GetPageAsync(
+                $"searchTerm={tag}&pageNumber=1&pageSize=1");
+            Assert.Equal(6, movedUnfiltered.TotalCount);
+
+            (string StatusName, JobStatus Status, int MovedCount)[] movedBuckets =
+            [
+                ("Pending", JobStatus.Pending, 2),
+                ("Assigned", JobStatus.Assigned, 1),
+                ("EnRoute", JobStatus.EnRoute, 2),
+                ("Received", JobStatus.Received, 1),
+            ];
+
+            foreach ((string statusName, JobStatus status, int movedCount) in movedBuckets)
+            {
+                PagedResult<Job> page = await GetPageAsync(
+                    $"status={statusName}&pageNumber=1&pageSize=1&searchTerm={tag}");
+
+                Assert.Equal(movedCount, page.TotalCount);
+                if (movedCount == 0)
+                {
+                    Assert.Empty(page.Items);
+                }
+                else
+                {
+                    Assert.Single(page.Items);
+                    Assert.All(page.Items, job =>
+                    {
+                        Assert.Contains(tag, job.Title, StringComparison.Ordinal);
+                        Assert.Equal(status, job.Status);
+                    });
+                }
+            }
+
+            Assert.Equal(movedUnfiltered.TotalCount, movedBuckets.Sum(bucket => bucket.MovedCount));
+        }
+
         private async Task SetStatusAsync(string jobId, JobStatus status)
         {
             // Changing a status needs the manager role; the default test identity is an admin
@@ -368,7 +462,7 @@ namespace HotshotLogistics.IntegrationTests
         private async Task<PagedResult<Job>> GetPageAsync(string query)
         {
             HttpResponseMessage response = await Client.GetAsync($"/api/Job?{query}");
-            response.EnsureSuccessStatusCode();
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             PagedResult<Job>? page = await response.Content.ReadFromJsonAsync<PagedResult<Job>>();
             Assert.NotNull(page);
             return page;
@@ -383,7 +477,6 @@ namespace HotshotLogistics.IntegrationTests
         private async Task<Job> CreateOwnJobAsync(string idPrefix)
         {
             string id = $"test-{idPrefix}-{Guid.NewGuid():N}";
-            Cleanup.TrackJob(id);
             DateTime pickupTime = DateTime.UtcNow.AddHours(2);
             Job job = new()
             {
@@ -437,6 +530,7 @@ namespace HotshotLogistics.IntegrationTests
 
             Job? created = await response.Content.ReadFromJsonAsync<Job>();
             Assert.NotNull(created);
+            Cleanup.TrackJob(created.Id);
             return created;
         }
     }
