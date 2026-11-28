@@ -1,0 +1,32 @@
+# Analyzers that enforce the C# coding standard's design rules
+# (6-Docs/standards/csharp/csharp.rules.md, "Design and code"). AnalysisMode=Default leaves every
+# one of them off, so this file turns them on as warnings, and TreatWarningsAsErrors makes a new
+# violation fail the build. Always applied. analyzers/ratchet.globalconfig outranks this file for
+# the rules the code still breaks.
+is_global = true
+global_level = 100
+
+# CS-002 one responsibility: method complexity and class coupling, at the analyzers' default limits.
+dotnet_diagnostic.CA1502.severity = warning
+dotnet_diagnostic.CA1506.severity = warning
+
+# CS-003 encapsulated and immutable: no public collection setter.
+dotnet_diagnostic.CA2227.severity = warning
+
+# CS-004 null-safe: public arguments are guarded.
+dotnet_diagnostic.CA1062.severity = warning
+
+# CS-005 catch discipline: catch named types.
+dotnet_diagnostic.CA1031.severity = warning
+
+# CS-008 explicit comparison and culture.
+dotnet_diagnostic.CA1304.severity = warning
+dotnet_diagnostic.CA1305.severity = warning
+dotnet_diagnostic.CA1307.severity = warning
+dotnet_diagnostic.CA1309.severity = warning
+dotnet_diagnostic.CA1310.severity = warning
+dotnet_diagnostic.CA1311.severity = warning
+
+# CS-011 disposal: a type that owns a disposable field is disposable, implemented correctly.
+dotnet_diagnostic.CA1001.severity = warning
+dotnet_diagnostic.CA1063.severity = warning

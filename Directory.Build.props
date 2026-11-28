@@ -26,4 +26,18 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PlatformTarget Condition="$([MSBuild]::IsOSPlatform('OSX'))">ARM64</PlatformTarget>
   </PropertyGroup>
+  <!--
+    Analyzer ratchet (6-Docs/standards/csharp/csharp.standards.md, "The build is the first
+    reviewer"). analyzers/rules.globalconfig turns on the analyzers the C# design rules name.
+    analyzers/ratchet.globalconfig holds the ones the code still breaks at suggestion; bringing a
+    rule to zero deletes its line there. Build with -p:HotshotAnalyzerAudit=true, plus
+    -p:TreatWarningsAsErrors=false -p:CodeAnalysisTreatWarningsAsErrors=false, to see every
+    remaining violation as a warning.
+  -->
+  <ItemGroup>
+    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)analyzers/rules.globalconfig" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(HotshotAnalyzerAudit)' != 'true'">
+    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)analyzers/ratchet.globalconfig" />
+  </ItemGroup>
 </Project>
