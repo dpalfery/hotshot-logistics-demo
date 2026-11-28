@@ -1,79 +1,14 @@
 'use client';
 
-import { useCallback } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
-import { apiService } from '@/services/api';
-import { SignalRService } from '@/services/signalr';
-import { StatCard, StatValue } from './StatCard';
-import { RecentJobs, RecentJobsState } from './RecentJobs';
+import { useDashboardOverviewData } from '@/lib/useDashboardOverviewData';
+import { StatCard } from './StatCard';
+import { RecentJobs } from './RecentJobs';
+import { JobStatusCounts } from './JobStatusCounts';
 
 export function DashboardOverview() {
-  const queryClient = useQueryClient();
-
-  const jobsQuery = useQuery({
-    queryKey: ['jobs'],
-    queryFn: () => apiService.getJobs(),
-    retry: false,
-  });
-
-  // Counted by the server across every page, so it needs a request of its own
-  const activeJobsQuery = useQuery({
-    queryKey: ['jobs', 'active-count'],
-    queryFn: () => apiService.getActiveJobCount(),
-    retry: false,
-  });
-
-  const driversQuery = useQuery({
-    queryKey: ['drivers'],
-    queryFn: () => apiService.getDrivers(),
-    retry: false,
-  });
-
-  const invoicesQuery = useQuery({
-    queryKey: ['invoices'],
-    queryFn: () => apiService.getInvoices(),
-    retry: false,
-  });
-
-  const statFor = <T,>(
-    query: { isPending: boolean; isError: boolean; data: T | undefined },
-    count: (data: T) => number
-  ): StatValue => {
-    if (query.isError) return { status: 'error' };
-    if (query.isPending || query.data === undefined) return { status: 'loading' };
-    return { status: 'data', value: count(query.data) };
-  };
-
-  const totalJobs = statFor(jobsQuery, result => result.totalCount);
-  const activeJobs = statFor(activeJobsQuery, count => count);
-  const activeDrivers = statFor(driversQuery, drivers => drivers.filter(driver => driver.isActive).length);
-  // The API returns only overdue invoices, so the count is the number of items
-  const overdueInvoices = statFor(invoicesQuery, result => result.items.length);
-
-  const failedStatistics = [
-    jobsQuery.isError ? 'jobs' : null,
-    activeJobsQuery.isError ? 'active jobs' : null,
-    driversQuery.isError ? 'drivers' : null,
-    invoicesQuery.isError ? 'invoices' : null,
-  ].filter(name => name !== null);
-
-  // A job status update changes the totals and the recent jobs; refetch every job query (they share the 'jobs' key prefix)
-  const subscribeToJobUpdates = useCallback((service: SignalRService) => {
-    const refreshJobs = () => {
-      queryClient.invalidateQueries({ queryKey: ['jobs'] });
-    };
-    service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
-  }, [queryClient]);
-  const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
-
-  const recentJobs: RecentJobsState = jobsQuery.isError
-    ? { status: 'error' }
-    : jobsQuery.data
-      ? { status: 'data', jobs: jobsQuery.data.items }
-      : { status: 'loading' };
+  const { headline, statusCounts, failedStatistics, recentJobs, liveUpdatesFailed } = useDashboardOverviewData();
+  const [totalJobs, activeJobs, activeDrivers, overdueInvoices] = headline;
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -139,6 +74,8 @@ export function DashboardOverview() {
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <JobStatusCounts counts={statusCounts} />
 
             <RecentJobs state={recentJobs} />
 

@@ -9,6 +9,10 @@ interface MockSocket {
   closed: boolean;
 }
 
+interface SignalRMockOptions {
+  holdHandshake?: boolean;
+}
+
 export interface SignalRMock {
   /** Number of sockets that completed the SignalR handshake and have not closed. */
   openConnections(): number;
@@ -18,6 +22,14 @@ export interface SignalRMock {
   socketUrls(): string[];
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
+  /** Number of socket handshake requests observed, including sockets whose handshake is held. */
+  handshakeRequests(): number;
+  /** Release the currently held handshake and allow future handshakes to complete. */
+  releaseHandshake(): void;
+  /** Hold the next observed socket handshake until `releaseHandshake` is called. */
+  holdHandshake(): void;
+  /** Force the newest open socket to close, allowing automatic reconnect to exercise real client behavior. */
+  forceSocketClose(): void;
 }
 
 /**
@@ -25,9 +37,11 @@ export interface SignalRMock {
  * answered by the test, so the app runs its real SignalR client unchanged. Call it before the page
  * loads (or reload afterwards), and only in the tests that need live updates.
  */
-export async function mockSignalR(page: Page): Promise<SignalRMock> {
+export async function mockSignalR(page: Page, options: SignalRMockOptions = {}): Promise<SignalRMock> {
   const sockets: MockSocket[] = [];
   const negotiateAuthorizations: (string | undefined)[] = [];
+  let handshakeHeld = options.holdHandshake ?? false;
+  let handshakeRequests = 0;
 
   await page.route('**/realtime/negotiate**', async route => {
     // The client sends credentials, so CORS needs the exact origin rather than a wildcard
@@ -62,6 +76,8 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
     route.onMessage(message => {
       // The first message is the handshake request; answer it, then the client treats the connection as started
       if (!socket.handshakeDone && typeof message === 'string' && message.includes('"protocol"')) {
+        handshakeRequests += 1;
+        if (handshakeHeld) return;
         socket.handshakeDone = true;
         route.send(`{}${RECORD_SEPARATOR}`);
       }
@@ -83,6 +99,23 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
         throw new Error(`No open SignalR connection to invoke ${target} on`);
       }
       socket.route.send(JSON.stringify({ type: 1, target, arguments: args }) + RECORD_SEPARATOR);
+    },
+    handshakeRequests: () => handshakeRequests,
+    holdHandshake() {
+      handshakeHeld = true;
+    },
+    releaseHandshake() {
+      handshakeHeld = false;
+      const socket = sockets.find(candidate => !candidate.handshakeDone && !candidate.closed);
+      if (!socket) return;
+      socket.handshakeDone = true;
+      socket.route.send(`{}${RECORD_SEPARATOR}`);
+    },
+    forceSocketClose() {
+      const socket = open().at(-1);
+      if (!socket) throw new Error('No open SignalR connection to close');
+      socket.closed = true;
+      socket.route.close({ code: 1006 });
     },
   };
 }

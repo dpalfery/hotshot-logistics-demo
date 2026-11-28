@@ -44,7 +44,13 @@ function toJobStatus(value: unknown): JobStatus | undefined {
 }
 
 function parseJobsPage(data: unknown): PagedResult<Job> {
-  if (!isRecord(data) || !Array.isArray(data.items) || typeof data.totalCount !== 'number') {
+  if (
+    !isRecord(data) ||
+    !Array.isArray(data.items) ||
+    typeof data.totalCount !== 'number' ||
+    !Number.isSafeInteger(data.totalCount) ||
+    data.totalCount < 0
+  ) {
     throw unexpectedResponse('/job');
   }
 
@@ -187,7 +193,8 @@ class ApiService {
   // Job API methods
   async getJobs(
     filter?: JobFilter,
-    pagination?: PaginationParameters
+    pagination?: PaginationParameters,
+    signal?: AbortSignal
   ): Promise<PagedResult<Job>> {
     const params = new URLSearchParams();
 
@@ -205,7 +212,7 @@ class ApiService {
     }
 
     const query = params.toString();
-    return parseJobsPage(await this.request<unknown>('/job', {}, query || undefined));
+    return parseJobsPage(await this.request<unknown>('/job', { signal }, query || undefined));
   }
 
   /**
@@ -215,6 +222,17 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusCount(status: JobStatus, signal?: AbortSignal): Promise<number> {
+    try {
+      const page = await this.getJobs({ status }, { pageNumber: 1, pageSize: 1 }, signal);
+      return page.totalCount;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      console.error('Failed to load job status count.');
+      throw new Error('Failed to load job status count');
+    }
   }
 
   async getJobById(id: string): Promise<Job> {

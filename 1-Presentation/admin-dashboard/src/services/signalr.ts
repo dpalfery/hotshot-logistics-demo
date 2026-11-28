@@ -21,11 +21,16 @@ function resolveSignalRUrl(): string {
 
 export class SignalRService {
   private connection: HubConnection | null = null;
+  private startPromise: Promise<void> | null = null;
   private isConnected = false;
+  private readonly reconnectedCallbacks = new Set<() => void>();
 
-  async connect(): Promise<void> {
-    if (this.connection) {
-      return;
+  connect(): Promise<void> {
+    if (this.startPromise) {
+      return this.startPromise;
+    }
+    if (this.connection && this.isConnected) {
+      return Promise.resolve();
     }
 
     const connection = new HubConnectionBuilder()
@@ -37,19 +42,22 @@ export class SignalRService {
       .build();
     this.connection = connection;
 
-    try {
-      await connection.start();
-    } catch (error) {
-      // A connection that disconnect() replaced or removed while it was starting is not a failure
-      if (this.connection === connection) {
-        this.connection = null;
-      }
-      throw error;
-    }
-
-    if (this.connection === connection) {
+    connection.onreconnected(() => {
+      if (this.connection !== connection) return;
       this.isConnected = true;
-    }
+      this.reconnectedCallbacks.forEach(callback => callback());
+    });
+
+    const startPromise = connection.start().then(() => {
+      if (this.connection === connection) this.isConnected = true;
+    }).catch(error => {
+      if (this.connection === connection) this.connection = null;
+      throw error;
+    }).finally(() => {
+      if (this.startPromise === startPromise) this.startPromise = null;
+    });
+    this.startPromise = startPromise;
+    return startPromise;
   }
 
   async disconnect(): Promise<void> {
@@ -62,6 +70,7 @@ export class SignalRService {
     // StrictMode mounts, unmounts and mounts again) builds a new connection instead of
     // returning early and then losing it when this stop completes.
     this.connection = null;
+    this.startPromise = null;
     this.isConnected = false;
     await connection.stop();
   }
@@ -90,6 +99,11 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  onReconnected(callback: () => void): () => void {
+    this.reconnectedCallbacks.add(callback);
+    return () => this.reconnectedCallbacks.delete(callback);
   }
 
   // Notifications
