@@ -2,12 +2,14 @@
 id: demo/full-prompt
 title: Demo full-stack prompt
 doc-type: reference
-status: current
+status: superseded
 owner: unassigned
-last-reviewed: 2026-11-09
+last-reviewed: 2026-11-28
 ---
 
 # Demo-full-prompt.md
+
+> Superseded on 2026-11-28 by [the demo user story](user-story.md), which merges this prompt's database-to-UI requirements with the story's acceptance criteria. Runs use the user story.
 
 **Unified Prompt — Full-Stack Update for Hotshot Logistics Admin Dashboard**
 
