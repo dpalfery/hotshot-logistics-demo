@@ -353,6 +353,38 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Equal(3, all.TotalCount);
         }
 
+        /// <summary>
+        ///     Verifies the totals used by the dashboard status cards count all matching jobs, not just the first page.
+        /// </summary>
+        /// <returns>A task representing the asynchronous test.</returns>
+        [Fact]
+        public async Task GetJobs_WithStatus_CountsMatchingJobsAcrossPages()
+        {
+            string tag = $"s{Guid.NewGuid().ToString("N")[..10]}";
+            await CreateOwnJobAsync(tag);
+            await CreateOwnJobAsync(tag);
+            Job enRoute = await CreateOwnJobAsync(tag);
+            Job received = await CreateOwnJobAsync(tag);
+            await SetStatusAsync(enRoute.Id, JobStatus.EnRoute);
+            await SetStatusAsync(received.Id, JobStatus.Received);
+
+            string query = $"searchTerm={tag}&pageNumber=1&pageSize=1";
+            PagedResult<Job> pendingPage = await GetPageAsync($"{query}&status=Pending");
+            PagedResult<Job> assignedPage = await GetPageAsync($"{query}&status=Assigned");
+            PagedResult<Job> enRoutePage = await GetPageAsync($"{query}&status=EnRoute");
+            PagedResult<Job> receivedPage = await GetPageAsync($"{query}&status=Received");
+            PagedResult<Job> all = await GetPageAsync(query);
+
+            Assert.Single(pendingPage.Items);
+            Assert.Equal(2, pendingPage.TotalCount);
+            Assert.Empty(assignedPage.Items);
+            Assert.Equal(0, assignedPage.TotalCount);
+            Assert.Equal(1, enRoutePage.TotalCount);
+            Assert.Equal(1, receivedPage.TotalCount);
+            Assert.Equal(all.TotalCount,
+                pendingPage.TotalCount + assignedPage.TotalCount + enRoutePage.TotalCount + receivedPage.TotalCount);
+        }
+
         private async Task SetStatusAsync(string jobId, JobStatus status)
         {
             // Changing a status needs the manager role; the default test identity is an admin

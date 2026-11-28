@@ -187,7 +187,8 @@ class ApiService {
   // Job API methods
   async getJobs(
     filter?: JobFilter,
-    pagination?: PaginationParameters
+    pagination?: PaginationParameters,
+    signal?: AbortSignal
   ): Promise<PagedResult<Job>> {
     const params = new URLSearchParams();
 
@@ -205,7 +206,7 @@ class ApiService {
     }
 
     const query = params.toString();
-    return parseJobsPage(await this.request<unknown>('/job', {}, query || undefined));
+    return parseJobsPage(await this.request<unknown>('/job', { signal }, query || undefined));
   }
 
   /**
@@ -215,6 +216,14 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusCount(status: JobStatus, signal: AbortSignal): Promise<number> {
+    const { totalCount } = await this.getJobs({ status }, { pageNumber: 1, pageSize: 1 }, signal);
+    if (!Number.isSafeInteger(totalCount) || totalCount < 0) {
+      throw unexpectedResponse(`/job?status=${status}`);
+    }
+    return totalCount;
   }
 
   async getJobById(id: string): Promise<Job> {

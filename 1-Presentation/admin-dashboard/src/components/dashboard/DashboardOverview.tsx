@@ -1,13 +1,24 @@
 'use client';
 
 import { useCallback } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Clipboard, Hourglass, Inbox, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
 import { apiService } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
+import { JobStatus } from '@/types';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
+
+const metricGrid = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6';
+const statusCountKey = ['jobs', 'status-count'] as const;
+const jobStatusCards = [
+  { status: JobStatus.Pending, Icon: Hourglass, color: 'bg-blue-600' },
+  { status: JobStatus.Assigned, Icon: Clipboard, color: 'bg-cyan-600' },
+  { status: JobStatus.EnRoute, Icon: Truck, color: 'bg-teal-600' },
+  { status: JobStatus.Received, Icon: Inbox, color: 'bg-sky-600' },
+];
 
 export function DashboardOverview() {
   const queryClient = useQueryClient();
@@ -23,6 +34,14 @@ export function DashboardOverview() {
     queryKey: ['jobs', 'active-count'],
     queryFn: () => apiService.getActiveJobCount(),
     retry: false,
+  });
+
+  const statusCountQueries = useQueries({
+    queries: jobStatusCards.map(({ status }) => ({
+      queryKey: [...statusCountKey, status],
+      queryFn: ({ signal }: { signal: AbortSignal }) => apiService.getJobStatusCount(status, signal),
+      retry: false,
+    })),
   });
 
   const driversQuery = useQuery({
@@ -61,8 +80,10 @@ export function DashboardOverview() {
 
   // A job status update changes the totals and the recent jobs; refetch every job query (they share the 'jobs' key prefix)
   const subscribeToJobUpdates = useCallback((service: SignalRService) => {
-    const refreshJobs = () => {
-      queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    const refreshJobs = async () => {
+      // Invalidation alone would reuse an in-flight initial count request.
+      await queryClient.cancelQueries({ queryKey: statusCountKey });
+      await queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
     service.onJobStatusUpdated(refreshJobs);
     return () => service.offJobStatusUpdated(refreshJobs);
@@ -133,12 +154,25 @@ export function DashboardOverview() {
                 Error loading statistics ({failedStatistics.join(', ')})
               </p>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" data-testid="stats-container">
+            <div className={metricGrid} data-testid="stats-container">
               <StatCard label="Total Jobs" initial="J" iconClassName="bg-blue-500" testId="metric-total-jobs" stat={totalJobs} />
               <StatCard label="Active Jobs" initial="A" iconClassName="bg-green-500" testId="metric-active-jobs" stat={activeJobs} />
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <section aria-label="Job status counts" className={metricGrid}>
+              {jobStatusCards.map(({ status, Icon, color }, index) => (
+                <StatCard
+                  key={status}
+                  label={status}
+                  icon={<Icon aria-hidden="true" className="h-5 w-5 text-white" />}
+                  iconClassName={color}
+                  testId={`status-count-${status}`}
+                  stat={statFor(statusCountQueries[index], count => count)}
+                />
+              ))}
+            </section>
 
             <RecentJobs state={recentJobs} />
 
