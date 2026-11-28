@@ -2,7 +2,7 @@
 id: plans/2026-11-28-dashboard-job-status-counts
 title: Dashboard job status counts
 doc-type: plan
-status: current
+status: needs-review
 component: admin-dashboard
 owner: unassigned
 last-reviewed: 2026-11-28
@@ -15,7 +15,7 @@ impact-components:
 
 # Dashboard job status counts
 
-**Status: Ready, 2026-11-28.**
+**Status: Review required, 2026-11-28.**
 
 ## Request
 
@@ -142,7 +142,7 @@ Discovery: codegraph 10, docs 7, direct reads 20 (includes original discovery). 
 - **Session:** `dashboard-status-counts`
 - **Depends on:** none
 - **Files:**
-  - `1-Presentation/admin-dashboard/src/services/api.ts`: `ApiService.getJobStatusCount` follows `getActiveJobCount` using D5, threading the optional signal through `getJobs` to the existing request. Enforce a non-negative safe-integer `totalCount` in `parseJobsPage`, leaving valid list/active data unchanged. Keep one safe invalid-shape diagnostic, no raw request exception in the count error, and no new sink. Cancellation is not a displayed failure.
+  - [x] `1-Presentation/admin-dashboard/src/services/api.ts`: `ApiService.getJobStatusCount` follows `getActiveJobCount` using D5, threading the optional signal through `getJobs` to the existing request. Enforce a non-negative safe-integer `totalCount` in `parseJobsPage`, leaving valid list/active data unchanged. Keep one safe invalid-shape diagnostic, no raw request exception in the count error, and no new sink. Cancellation is not a displayed failure.
   - `1-Presentation/admin-dashboard/src/lib/useDashboardOverviewData.ts`: `useDashboardOverviewData` owns the current overview queries and state mapping unchanged, plus four independent queries keyed `['jobs', 'status-count', status]` with `retry: false`. Reuse `statFor` and expose ordered values. The one stable `subscribeToJobUpdates` callback registers job and reconnect handlers on the existing service and unregisters both; after registration reconcile immediately. Apply D2 and D6, with the count-query signal passed to `getJobStatusCount`.
   - `1-Presentation/admin-dashboard/src/services/signalr.ts`: `SignalRService.connect` returns the shared in-progress start for concurrent callers, not an early success before the connection is ready. Register one guarded `HubConnection.onreconnected` dispatcher per built connection; `onReconnected(callback: () => void): () => void` registers a local callback and returns its cleanup. Ignore obsolete connection callbacks after replacement or teardown; keep shared connection ownership, tracking behavior and SignalR's existing reconnect policy.
   - `1-Presentation/admin-dashboard/src/components/dashboard/DashboardOverview.tsx`: render hook results without owning requests or subscriptions. Insert `JobStatusCounts` after the headline grid and before `RecentJobs`; preserve existing section states, layout, controls and warnings.
@@ -204,3 +204,36 @@ Independent code reviewer applies the `code-review` skill to the accumulated cha
 ## docs-dev closeout
 
 Harvest the Overview section into the admin-dashboard architecture, reconcile any changed documentation, run `kyber-weave docs standards migrate` for the legacy standards warnings, rerun docs checks, and archive with implementation references. After delivery gates, conductor pushes `copilot/feat/dashboard-job-status-counts` and opens the PR against `main`.
+
+## Completion checklist
+
+- [x] T1 — Add independent live status counts to Dashboard Overview
+- [x] T2 — Verify the named status filters against the existing jobs API
+
+## Completion summary
+
+T1 was integrated as `77475d6ea8a7bf600ae94065d7373a89eaa19301`; its task gate passed 97/97 checks. T2 was integrated as `235485b31666c96eb7d590de891e0bad7791e506`; its database-backed gate passed 9/9 tests. The implementation and canonical architecture evidence together verify all acceptance criteria: four persisted totals (including zero), independent states, placement and visual parity, no-reload refresh after events, and reconciliation after subscription and reconnect. `NOT VERIFIED: authenticated browser-to-SQL live-environment run — not required by the task gates and no environment observation was performed here; the targeted Playwright and real-database HTTP contracts provide the prescribed automated evidence.`
+
+## Closeout mapping
+
+Every durable decision and the declared Design harvest are mapped below. Canonical documentation is under `6-Docs/`; no new ADR is warranted.
+
+| ID | Destination | Durable content migrated | Status |
+|---|---|---|---|
+| D1 | [Admin dashboard architecture — Error handling](../admin-dashboard/architecture.md#error-handling) | Independent exact-status jobs-page totals; one-item pages; successful zero remains numeric | Migrated. no ADR — ADR waiver: reuses the existing API contract |
+| D2 | [Admin dashboard architecture — Architecture](../admin-dashboard/architecture.md#architecture) | Job-event refresh plus initial-subscription and reconnect reconciliation | Migrated. no ADR — ADR waiver: refines established SignalR and query-client behavior |
+| D3 | [Admin dashboard architecture — Overview](../admin-dashboard/architecture.md#overview) and [Components and interfaces](../admin-dashboard/architecture.md#components-and-interfaces) | Four-card group placement and reuse of shared metric presentation | Migrated. no ADR — ADR waiver: presentation composition |
+| D4 | [Admin dashboard architecture — Overview](../admin-dashboard/architecture.md#overview) | Pending, Assigned, EnRoute, and Received are distinguishable status cards | Migrated. no ADR — ADR waiver: design-system token selection, not a lasting constraint |
+| D5 | [Admin dashboard architecture — Error handling](../admin-dashboard/architecture.md#error-handling) | Exact request contract, validated safe `totalCount`, independent safe error state | Migrated. no ADR — ADR waiver: existing API consumed as documented |
+| D6 | [Admin dashboard architecture — Architecture](../admin-dashboard/architecture.md#architecture) | Refresh cancellation and invalidation behavior prevents stale in-flight totals from winning | Migrated. no ADR — ADR waiver: query coordination implementation detail |
+| D7 | [Admin dashboard architecture — Components and interfaces](../admin-dashboard/architecture.md#components-and-interfaces) | Overview data ownership and separate rendering responsibilities | Migrated. no ADR — ADR waiver: applies the existing React responsibility standard |
+| D8 | [Admin dashboard architecture — Error handling](../admin-dashboard/architecture.md#error-handling) | Safe card errors remain the user-visible failure contract; no production browser telemetry sink is introduced | Migrated. no ADR — ADR waiver: implementation scope, not architecture |
+| D9 | [Admin dashboard architecture — Testing strategy](../admin-dashboard/architecture.md#testing-strategy) | Real HTTP/database coverage verifies all four literal persisted filters; browser requests omit the test-only tag | Migrated. no ADR — ADR waiver: verifies an existing wire contract |
+| AP1 | [Plans index](README.md) | Autonomous approval provenance is retained with this plan's execution record | Documentation waiver — the approval is historical plan evidence with no product invariant; no ADR |
+| admin-dashboard | [Admin dashboard architecture — Overview](../admin-dashboard/architecture.md#overview) | Declared design harvest for independent live status totals | Migrated. no ADR — ADR waiver: the change refines existing dashboard behavior |
+
+## Design harvest documentation impact
+
+| Harvest item | Component | Documentation impact | Impact components | Last reviewed | Status |
+|---|---|---|---|---|---|
+| Overview: independent status totals, event refresh, and connection-gap reconciliation | admin-dashboard | updated [architecture](../admin-dashboard/architecture.md) Overview, Architecture, Error handling, and Testing strategy sections | admin-dashboard | 2026-11-28 | archived |

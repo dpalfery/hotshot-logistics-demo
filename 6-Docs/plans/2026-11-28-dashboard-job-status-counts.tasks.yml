@@ -1,6 +1,6 @@
 schema-version: 2
 plan: 6-Docs/plans/2026-11-28-dashboard-job-status-counts.md
-execution-digest: 934b37397d539fb2cc7478a9a6d100e69212eb59bbc43e3550645d3de33f82c0
+execution-digest: b16e38f46ab7794fae28c9d795005b9a1c0a245496f3553362115e1e59bf7c5b
 tasks:
   - id: T1
     capabilities: React and TypeScript data fetching, dashboard UI, and Playwright tests.
@@ -34,7 +34,7 @@ tasks:
       - **Depends on:** none
 
       - **Files:**
-        - `1-Presentation/admin-dashboard/src/services/api.ts`: `ApiService.getJobStatusCount` follows `getActiveJobCount` using D5, threading the optional signal through `getJobs` to the existing request. Enforce a non-negative safe-integer `totalCount` in `parseJobsPage`, leaving valid list/active data unchanged. Keep one safe invalid-shape diagnostic, no raw request exception in the count error, and no new sink. Cancellation is not a displayed failure.
+        - [x] `1-Presentation/admin-dashboard/src/services/api.ts`: `ApiService.getJobStatusCount` follows `getActiveJobCount` using D5, threading the optional signal through `getJobs` to the existing request. Enforce a non-negative safe-integer `totalCount` in `parseJobsPage`, leaving valid list/active data unchanged. Keep one safe invalid-shape diagnostic, no raw request exception in the count error, and no new sink. Cancellation is not a displayed failure.
         - `1-Presentation/admin-dashboard/src/lib/useDashboardOverviewData.ts`: `useDashboardOverviewData` owns the current overview queries and state mapping unchanged, plus four independent queries keyed `['jobs', 'status-count', status]` with `retry: false`. Reuse `statFor` and expose ordered values. The one stable `subscribeToJobUpdates` callback registers job and reconnect handlers on the existing service and unregisters both; after registration reconcile immediately. Apply D2 and D6, with the count-query signal passed to `getJobStatusCount`.
         - `1-Presentation/admin-dashboard/src/services/signalr.ts`: `SignalRService.connect` returns the shared in-progress start for concurrent callers, not an early success before the connection is ready. Register one guarded `HubConnection.onreconnected` dispatcher per built connection; `onReconnected(callback: () => void): () => void` registers a local callback and returns its cleanup. Ignore obsolete connection callbacks after replacement or teardown; keep shared connection ownership, tracking behavior and SignalR's existing reconnect policy.
         - `1-Presentation/admin-dashboard/src/components/dashboard/DashboardOverview.tsx`: render hook results without owning requests or subscriptions. Insert `JobStatusCounts` after the headline grid and before `RecentJobs`; preserve existing section states, layout, controls and warnings.
