@@ -169,6 +169,7 @@ test.describe('Dashboard Overview', () => {
   test.describe('Dashboard Statistics Cards', () => {
     test('should show four paged status totals between metrics and recent jobs', async ({ page }) => {
       const requestedStatuses: { status: string | null; pageNumber: string | null; pageSize: string | null; extra: string[] }[] = [];
+      jobsState.totalCount = 6;
       await page.route(url => url.pathname === '/api/job' && url.searchParams.has('status'), async route => {
         const params = new URL(route.request().url()).searchParams;
         requestedStatuses.push({
@@ -204,6 +205,9 @@ test.describe('Dashboard Overview', () => {
           status, pageNumber: '1', pageSize: '1', extra: []
         }))
       ));
+      const displayedCounts = await group.locator('[data-testid^="status-count-"]').allTextContents();
+      expect(displayedCounts.map(Number).reduce((sum, count) => sum + count, 0)).toBe(6);
+      await expect(page.getByTestId('stats-container').getByTestId('metric-total-jobs')).toHaveText('6');
 
       const metrics = page.getByTestId('stats-container');
       const recent = page.getByTestId('recent-jobs');
@@ -213,6 +217,12 @@ test.describe('Dashboard Overview', () => {
     });
 
     test('should isolate a pending and then failed status count', async ({ page }) => {
+      const diagnostics: string[] = [];
+      page.on('console', message => {
+        if (message.type() === 'error' && message.text().startsWith('Failed to load job status count')) {
+          diagnostics.push(message.text());
+        }
+      });
       let releasePending: () => void = () => {};
       const pendingHeld = new Promise<void>(resolve => { releasePending = resolve; });
       await page.route(url => url.pathname === '/api/job' && url.searchParams.get('status') === 'Pending', async route => {
@@ -228,9 +238,16 @@ test.describe('Dashboard Overview', () => {
       releasePending();
       await expect(pendingCard.getByText('Failed to load')).toBeVisible();
       await expect(page.getByTestId('status-count-Pending')).toHaveCount(0);
+      await expect.poll(() => diagnostics).toEqual(['Failed to load job status count.']);
     });
 
     test('should reject invalid status totals', async ({ page }) => {
+      const diagnostics: string[] = [];
+      page.on('console', message => {
+        if (message.type() === 'error' && message.text().startsWith('Job status count response')) {
+          diagnostics.push(message.text());
+        }
+      });
       let invalid: unknown = undefined;
       await page.route(url => url.pathname === '/api/job' && url.searchParams.get('status') === 'Pending', route =>
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(invalid) })
@@ -250,6 +267,7 @@ test.describe('Dashboard Overview', () => {
         const pendingCard = page.getByRole('group', { name: 'Job status counts' }).getByTestId('stats-card').filter({ hasText: 'Pending' });
         await expect(pendingCard.getByText('Failed to load')).toBeVisible();
         await expect(page.getByTestId('status-count-Pending')).toHaveCount(0);
+        await expect.poll(() => diagnostics.at(-1)).toBe('Job status count response had an unexpected shape.');
       }
     });
 
@@ -638,19 +656,27 @@ test.describe('Dashboard Overview', () => {
     test('should refresh a count when the event arrives during its first read', async ({ page }) => {
       const signalR = await mockSignalR(page, { holdHandshake: true });
       let pendingReads = 0;
+      let obsoleteSettled = 0;
       let releaseObsolete: () => void = () => {};
       const obsoleteHeld = new Promise<void>(resolve => { releaseObsolete = resolve; });
       await page.route(url => url.pathname === '/api/job' && url.searchParams.get('status') === 'Pending', async route => {
         pendingReads += 1;
-        if (pendingReads === 2) {
+        if (pendingReads <= 2) {
           await obsoleteHeld;
-          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], totalCount: 3 }) }).catch(() => {});
+          try {
+            await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], totalCount: 3 }) });
+          } catch {
+            // Cancellation is the expected outcome for both obsolete reads.
+          } finally {
+            obsoleteSettled += 1;
+          }
           return;
         }
         await route.fallback();
       });
       await page.reload();
-      await expect(page.getByTestId('status-count-Pending')).toHaveText('3');
+      const pendingCard = page.getByRole('group', { name: 'Job status counts' }).getByTestId('stats-card').filter({ hasText: 'Pending' });
+      await expect(pendingCard.getByTestId('loading-spinner')).toBeVisible();
       await expect.poll(() => signalR.handshakeRequests()).toBe(1);
 
       signalR.releaseHandshake();
@@ -659,6 +685,7 @@ test.describe('Dashboard Overview', () => {
       signalR.invoke('JobStatusUpdated', 'job-2', 1);
       await expect(page.getByTestId('status-count-Pending')).toHaveText('2');
       releaseObsolete();
+      await expect.poll(() => obsoleteSettled).toBe(2);
       await expect(page.getByTestId('status-count-Pending')).toHaveText('2');
     });
 

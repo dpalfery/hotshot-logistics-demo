@@ -12,8 +12,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+class UnexpectedResponseError extends Error {
+  constructor(endpoint: string) {
+    super(`Unexpected response shape from ${endpoint}`);
+    this.name = 'UnexpectedResponseError';
+  }
+}
+
 function unexpectedResponse(endpoint: string): Error {
-  return new Error(`Unexpected response shape from ${endpoint}`);
+  return new UnexpectedResponseError(endpoint);
 }
 
 // The API sends JobStatus as its number, in the order of the server enum
@@ -230,7 +237,9 @@ class ApiService {
       return page.totalCount;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
-      console.error('Failed to load job status count.');
+      console.error(error instanceof UnexpectedResponseError
+        ? 'Job status count response had an unexpected shape.'
+        : 'Failed to load job status count.');
       throw new Error('Failed to load job status count');
     }
   }
