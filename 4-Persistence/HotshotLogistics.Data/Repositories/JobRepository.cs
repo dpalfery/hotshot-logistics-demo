@@ -248,6 +248,54 @@ namespace HotshotLogistics.Data.Repositories
             return (int)await command.ExecuteScalarAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            string query = $"SELECT Status, COUNT(*) AS JobCount FROM {GetTableName()} GROUP BY Status";
+
+            int pending = 0;
+            int assigned = 0;
+            int enRoute = 0;
+            int received = 0;
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+
+            int statusOrdinal = reader.GetOrdinal("Status");
+            int countOrdinal = reader.GetOrdinal("JobCount");
+
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                JobStatus status = (JobStatus)reader.GetInt32(statusOrdinal);
+                int count = reader.GetInt32(countOrdinal);
+
+                switch (status)
+                {
+                    case JobStatus.Pending:
+                        pending = count;
+                        break;
+                    case JobStatus.Assigned:
+                        assigned = count;
+                        break;
+                    case JobStatus.EnRoute:
+                        enRoute = count;
+                        break;
+                    case JobStatus.Received:
+                        received = count;
+                        break;
+                }
+            }
+
+            return new JobStatusSummaryDto
+            {
+                Pending = pending,
+                Assigned = assigned,
+                EnRoute = enRoute,
+                Received = received
+            };
+        }
+
         public async Task<IEnumerable<Job>> GetByDriverIdAsync(int driverId,
             CancellationToken cancellationToken = default)
         {

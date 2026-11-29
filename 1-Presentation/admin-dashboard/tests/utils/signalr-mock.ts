@@ -18,6 +18,8 @@ export interface SignalRMock {
   socketUrls(): string[];
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
+  /** Closes the latest open WebSocket so SignalR's automatic reconnect runs and fires onreconnected. */
+  dropLatestConnection(): void;
 }
 
 /**
@@ -83,6 +85,14 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
         throw new Error(`No open SignalR connection to invoke ${target} on`);
       }
       socket.route.send(JSON.stringify({ type: 1, target, arguments: args }) + RECORD_SEPARATOR);
+    },
+    dropLatestConnection() {
+      const socket = open().at(-1);
+      if (!socket) {
+        throw new Error('No open SignalR connection to drop');
+      }
+      socket.closed = true;
+      void socket.route.close();
     },
   };
 }

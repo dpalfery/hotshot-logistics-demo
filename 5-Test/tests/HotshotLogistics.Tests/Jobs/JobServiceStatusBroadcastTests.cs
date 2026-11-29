@@ -108,6 +108,39 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         [Fact]
+        public async Task UpdateJobStatusAsync_BroadcastsUpdatedStatusCountsOnce()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            JobStatusSummaryDto expectedSummary = new() { Pending = 1, Assigned = 2, EnRoute = 3, Received = 4 };
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.GetJobStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(expectedSummary);
+
+            await _service.UpdateJobStatusAsync(job.Id, JobStatus.EnRoute);
+
+            _realtimeService.Verify(r => r.BroadcastJobStatusCountsUpdate(expectedSummary), Times.Once);
+        }
+
+        [Fact]
+        public async Task DeleteJobAsync_WhenJobIsDeleted_BroadcastsUpdatedStatusCountsOnce()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            JobStatusSummaryDto expectedSummary = new() { Pending = 0, Assigned = 1, EnRoute = 0, Received = 2 };
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.DeleteJobAsync(job.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _jobRepository.Setup(r => r.GetJobStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(expectedSummary);
+
+            bool deleted = await _service.DeleteJobAsync(job.Id);
+
+            deleted.Should().BeTrue();
+            _realtimeService.Verify(r => r.BroadcastJobStatusCountsUpdate(expectedSummary), Times.Once);
+        }
+
+        [Fact]
         public async Task UpdateJobStatusAsync_WhenTheJobCannotBeSaved_BroadcastsNothing()
         {
             Job job = NewJob(JobStatus.Pending);

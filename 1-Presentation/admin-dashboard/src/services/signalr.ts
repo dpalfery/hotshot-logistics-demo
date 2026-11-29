@@ -3,6 +3,7 @@ import { LocationUpdate, NotificationMessage } from '@/types';
 import { apiService } from './api';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  JOB_STATUS_COUNTS_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
@@ -22,6 +23,7 @@ function resolveSignalRUrl(): string {
 export class SignalRService {
   private connection: HubConnection | null = null;
   private isConnected = false;
+  private reconnectedCallbacks = new Set<() => void>();
 
   async connect(): Promise<void> {
     if (this.connection) {
@@ -35,6 +37,19 @@ export class SignalRService {
       .withAutomaticReconnect()
       .configureLogging(LogLevel.Information)
       .build();
+
+    connection.onreconnected(() => {
+      if (this.connection === connection) {
+        this.isConnected = true;
+        this.reconnectedCallbacks.forEach(callback => callback());
+      }
+    });
+    connection.onclose(() => {
+      if (this.connection === connection) {
+        this.isConnected = false;
+      }
+    });
+
     this.connection = connection;
 
     try {
@@ -90,6 +105,26 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  onJobStatusCountsUpdated(callback: (summary: unknown) => void): void {
+    if (this.connection) {
+      this.connection.on(JOB_STATUS_COUNTS_UPDATED_EVENT, callback);
+    }
+  }
+
+  offJobStatusCountsUpdated(callback: (summary: unknown) => void): void {
+    if (this.connection) {
+      this.connection.off(JOB_STATUS_COUNTS_UPDATED_EVENT, callback);
+    }
+  }
+
+  onReconnected(callback: () => void): void {
+    this.reconnectedCallbacks.add(callback);
+  }
+
+  offReconnected(callback: () => void): void {
+    this.reconnectedCallbacks.delete(callback);
   }
 
   // Notifications
