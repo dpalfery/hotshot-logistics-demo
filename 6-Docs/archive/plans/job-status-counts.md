@@ -2,7 +2,7 @@
 id: plans/job-status-counts
 title: Job status counts on the dashboard
 doc-type: plan
-status: current
+status: superseded
 component: Api
 owner: unassigned
 last-reviewed: 2026-11-28
@@ -14,7 +14,7 @@ impact-components:
 
 # Job status counts on the dashboard
 
-Status: In progress
+Status: Archived
 
 Date: 2026-11-28
 
@@ -40,9 +40,9 @@ Goal: Give authorized clients and dashboard users a consistent snapshot of the f
 
 | ID | Destination | What was documented |
 |---|---|---|
-| D1, H1 | [API architecture](../api/architecture.md#job-status-counts) | Job route, snapshot semantics, fixed-width JSON fields, and authorization. |
-| D2, H2 | [API architecture](../api/architecture.md#realtime-hub) and [dashboard architecture](../admin-dashboard/architecture.md#data-models) | Group membership, push contract, and reconnect read. |
-| D3, H3 | [Dashboard architecture](../admin-dashboard/architecture.md#data-models) | Placement and independent overview sections. |
+| D1, H1 | [API architecture](../../api/architecture.md#job-status-counts) | Job route, snapshot semantics, fixed-width JSON fields, and authorization. |
+| D2, H2 | [API architecture](../../api/architecture.md#realtime-hub) and [dashboard architecture](../../admin-dashboard/architecture.md#data-models) | Group membership, push contract, and reconnect read. |
+| D3, H3 | [Dashboard architecture](../../admin-dashboard/architecture.md#data-models) | Placement and independent overview sections. |
 
 ## Design harvest
 
@@ -59,3 +59,5 @@ mixed-status population with a zero. The generated OpenAPI schema requires all f
 fields. Two live dashboards received a committed status change with no navigation or summary
 refetch; the dashboard disconnected for a subsequent change made one catch-up read on reconnect.
 Focused backend, SignalR, and dashboard browser tests and the dashboard production build passed.
+
+Implementation: [d928b45](https://github.com/dpalfery/hotshot-logistics-demo/commit/d928b45).
