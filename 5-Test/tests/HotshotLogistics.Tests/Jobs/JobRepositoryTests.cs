@@ -331,7 +331,7 @@ namespace HotshotLogistics.Tests.Jobs
             after.Pending.Should().BeGreaterThanOrEqualTo(baseline.Pending + 2);
             after.Assigned.Should().BeGreaterThanOrEqualTo(baseline.Assigned + 1);
             after.EnRoute.Should().BeGreaterThanOrEqualTo(baseline.EnRoute + 1);
-            after.Received.Should().BeGreaterThanOrEqualTo(baseline.Received);
+            after.Received.Should().BeGreaterThanOrEqualTo(baseline.Received + 1);
         }
 
         /// <summary>
@@ -509,7 +509,8 @@ namespace HotshotLogistics.Tests.Jobs
                 CreateStatusCountJob(JobStatus.Pending),
                 CreateStatusCountJob(JobStatus.Pending),
                 CreateStatusCountJob(JobStatus.Assigned),
-                CreateStatusCountJob(JobStatus.EnRoute)
+                CreateStatusCountJob(JobStatus.EnRoute),
+                CreateStatusCountJob(JobStatus.Received)
             ];
 
             foreach (Job job in jobs)
