@@ -6,9 +6,10 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-29
 code-refs:
   - JobController
+  - JobStatusSummaryResponse
   - TestAuthHandler
   - DomainExceptionHandler
   - CorrelationIdMiddleware
@@ -45,7 +46,7 @@ flowchart TD
 
 | Surface | Role |
 | --- | --- |
-| `JobController` and sibling controllers under `Controllers/` | HTTP API, route prefix `api/[controller]` |
+| `JobController` and sibling controllers under `Controllers/` | HTTP API, route prefix `api/[controller]`, including `GET /api/Job/summary/by-status` (`JobController.GetJobStatusSummary`) |
 | `TestAuthHandler` | Development and test authentication |
 | JWT Bearer + Microsoft Identity Web | Non-development Azure AD B2C |
 | `DomainExceptionHandler`, `CorrelationIdMiddleware`, `ApiControllerBase` | One RFC 9457 `ProblemDetails` error contract with trace and correlation ids |
@@ -54,13 +55,17 @@ flowchart TD
 | `TelemetryExtensions` | OpenTelemetry traces and metrics; Application Insights export only when a connection string is set |
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
-Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+`GET /api/Job/summary/by-status` (`JobController.GetJobStatusSummary`) publishes a two-segment summary route inside the `JobController` OpenAPI contract (`200 OK` with `JobStatusSummaryResponse`) so single-segment `GET /api/Job/{id}` is never shadowed (including `id = "summary"`).
+
+Authorization policies (`AuthorizationPolicies`) include `Admin`, `Manager`, `Driver`, `Customer`, combined role policies (`ManagerOrAdmin`, `ManagerOrDriver`, `ManagerAdminOrDriver`), and resource policies (`OwnResource`, `CustomerResource`).
 
 ## Data models
 
 Controller request and response types are `sealed record` types with `init` properties under `Models/` (namespace
 `HotshotLogistics.Api.Models`); shared DTOs live in Domain. Persistence uses native ADO.NET. See the
 [data access layer coding standard](../standards/data-access-layer/data-access-layer.standards.md).
+
+`JobStatusSummaryResponse` (`HotshotLogistics.Api.Models`) and `JobStatusSummaryDto` (`HotshotLogistics.Domain.DTOs`) are `sealed record` types carrying four non-negative `int` counts (`Pending`, `Assigned`, `EnRoute`, `Received`) serialized as constant-shape camelCase JSON (`{"pending":0,"assigned":0,"enRoute":0,"received":0}`) with no job entity fields. `IJobRepository.GetStatusSummaryAsync` (`JobRepository.GetStatusSummaryAsync`) computes all four counts in a single `SELECT Status, COUNT(*) AS JobCount FROM Jobs ... GROUP BY Status` query (scanning `IX_Jobs_Status` when unfiltered) and zero-fills statuses with no matching jobs in C# so `Pending + Assigned + EnRoute + Received` equals the total matching jobs at that moment.
 
 ## Error handling
 
@@ -73,7 +78,7 @@ named exceptions and return `ApiControllerBase` helpers; they do not catch `Exce
 
 ## Authorization
 
-Every controller is `[Authorize]`; actions add a policy. `TrackingController`: `start`, `stop/{jobId}`, `location` and
+Every controller is `[Authorize]`; actions add a policy. On `JobController`, `GET api/Job/summary/by-status` requires `AuthorizationPolicies.ManagerAdminOrDriver` (`Admin`, `Manager`, or `Driver`), allowing operational clients (admin dashboard, reporting, and driver app) while rejecting anonymous callers with `401` and `Customer` callers with `403`. `TrackingController`: `start`, `stop/{jobId}`, `location` and
 `check-deviation` need `ManagerOrDriver`; `location/{jobId}` and `history/{jobId}` need `ManagerOrAdmin`. The only
 anonymous actions are `GET api/Tracking/public/{jobId}` (returns `PublicTrackingInfo`: job id, position, last update,
 status, estimated arrival, no driver data) and the two payment webhooks. A webhook is accepted only if the provider's
@@ -124,7 +129,14 @@ authenticated callers stay connected without it. A reconnect is a new connection
 
 `JobService` calls `IRealtimeService.BroadcastJobStatusUpdate` once for each of: job created (`Pending`), update that
 changes the status, driver assigned (`Assigned`), and every status update (start, deliver, receive). `RealtimeService`
-sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The change is already saved when it is sent, so
-a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
-by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
-reach the group.
+sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. Alongside per-job updates, `JobService` reads
+the post-commit status summary via `IJobRepository.GetStatusSummaryAsync` and calls
+`IRealtimeService.BroadcastJobStatusCounts(JobStatusSummaryDto counts)` whenever a job's status changes — job creation
+in `Pending` (`CreateJobAsync`), job edits that change status (`UpdateJobAsync`), deletion of a `Pending` job
+(`DeleteJobAsync`), driver assignment changing status to `Assigned` (`AssignDriverAsync`), and lifecycle status
+transitions that change status (`UpdateJobStatusAsync`). `RealtimeService` sends
+`IRealtimeHubClient.JobStatusCountsUpdated(counts)` to `RealtimeGroups.Admins` (`admins`). Mutations are already
+persisted before broadcasts run, so hub send or summary-broadcast failures are logged as warnings and swallowed without
+failing the request. `ISignalRClientWrapper` finds typed client methods by name through reflection, and
+`RealtimeBroadcastWireTests` exercises the real hub context to prove both `JobStatusUpdated` and
+`JobStatusCountsUpdated` reach their target groups with the expected wire arguments.
