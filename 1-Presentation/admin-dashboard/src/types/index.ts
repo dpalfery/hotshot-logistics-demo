@@ -32,6 +32,14 @@ export enum JobStatus {
   Received = 'Received'
 }
 
+/** Atomic job counts per status returned by `GET /api/Job/summary/by-status` and `JobStatusCountsUpdated`. */
+export interface JobStatusCounts {
+  pending: number;
+  assigned: number;
+  enRoute: number;
+  received: number;
+}
+
 export enum JobPriority {
   Low = 'Low',
   Normal = 'Normal',

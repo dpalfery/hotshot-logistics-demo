@@ -11,6 +11,7 @@ namespace HotshotLogistics.Contracts.Hubs
     {
         // Server to Client Events
         Task JobStatusUpdated(string jobId, JobStatus status);
+        Task JobStatusCountsUpdated(JobStatusSummaryDto counts);
         Task LocationUpdated(string jobId, LocationUpdate location);
         Task DriverStatusChanged(int driverId, DriverStatus status);
         Task NewJobAvailable(Job job);
@@ -23,6 +24,7 @@ namespace HotshotLogistics.Contracts.Hubs
     public interface IRealtimeHubClient
     {
         Task JobStatusUpdated(string jobId, JobStatus status);
+        Task JobStatusCountsUpdated(JobStatusSummaryDto counts);
         Task LocationUpdated(string jobId, LocationUpdate location);
         Task DriverStatusChanged(int driverId, DriverStatus status);
         Task NewJobAvailable(Job job);

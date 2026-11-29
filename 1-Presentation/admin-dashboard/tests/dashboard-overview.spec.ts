@@ -48,6 +48,7 @@ const firstPageOfJobs = [
 
 // What the mocked jobs endpoint answers; a test changes it to simulate the server's data changing
 let jobsState: { items: typeof firstPageOfJobs; totalCount: number; activeCount: number };
+let statusSummaryState: { pending: number; assigned: number; enRoute: number; received: number };
 
 test.describe('Dashboard Overview', () => {
   test.beforeEach(async ({ page }) => {
@@ -85,6 +86,14 @@ test.describe('Dashboard Overview', () => {
     // Mock jobs API - matches apiService.getJobs() and apiService.getActiveJobCount(), which both call /api/job.
     // The active count is a one-item page whose totalCount covers every job, so it is answered separately from the first page.
     jobsState = { items: firstPageOfJobs, totalCount: 3, activeCount: 3 };
+    statusSummaryState = { pending: 1, assigned: 0, enRoute: 2, received: 0 };
+    await page.route('https://localhost:5001/api/job/summary/by-status', async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(statusSummaryState),
+      });
+    });
     await page.route(url => url.origin === 'https://localhost:5001' && url.pathname === '/api/job', async route => {
       const isActiveCount = new URL(route.request().url()).searchParams.get('isActive') === 'true';
       await route.fulfill({
@@ -702,6 +711,194 @@ test.describe('Dashboard Overview', () => {
       expect(activeJobsRequestCount).toBe(1);
       expect(driversRequestCount).toBe(1);
       expect(invoicesRequestCount).toBe(1);
+    });
+  });
+
+  test.describe('Job Status Counts Cards', () => {
+    test('should display all four job status cards including zero counts between headline metrics and recent jobs', async ({ page }) => {
+      statusSummaryState = { pending: 4, assigned: 0, enRoute: 7, received: 2 };
+      await page.reload();
+
+      const group = page.getByTestId('job-status-cards');
+      await expect(group).toBeVisible();
+
+      for (const [status, expected] of [
+        ['Pending', '4'],
+        ['Assigned', '0'],
+        ['EnRoute', '7'],
+        ['Received', '2'],
+      ] as const) {
+        const card = page.getByTestId(`job-status-card-${status}`);
+        await expect(card).toBeVisible();
+        await expect(card.locator('dt')).toHaveText(status);
+        await expect(page.getByTestId(`job-status-count-${status}`)).toHaveText(expected);
+      }
+
+      const statsBox = await page.getByTestId('stats-container').boundingBox();
+      const statusCardsBox = await group.boundingBox();
+      const recentJobsBox = await page.getByTestId('recent-jobs').boundingBox();
+      expect(statsBox).not.toBeNull();
+      expect(statusCardsBox).not.toBeNull();
+      expect(recentJobsBox).not.toBeNull();
+      expect(statusCardsBox!.y).toBeGreaterThan(statsBox!.y + statsBox!.height - 1);
+      expect(recentJobsBox!.y).toBeGreaterThan(statusCardsBox!.y + statusCardsBox!.height - 1);
+    });
+
+    test('should match headline metric card styling and render required badge colours and icons to the left of each status name', async ({ page }) => {
+      const group = page.getByTestId('job-status-cards');
+      await expect(group).toHaveClass(/grid-cols-1.*sm:grid-cols-2.*lg:grid-cols-4.*gap-6/);
+
+      const headlineCardStyles = await page.locator('[data-testid="stats-card"]').first().evaluate(el => {
+        const cs = window.getComputedStyle(el);
+        const dt = window.getComputedStyle(el.querySelector('dt')!);
+        const dd = window.getComputedStyle(el.querySelector('dd')!);
+        return {
+          borderRadius: cs.borderRadius,
+          boxShadow: cs.boxShadow,
+          paddingTop: cs.paddingTop,
+          paddingLeft: cs.paddingLeft,
+          labelFontSize: dt.fontSize,
+          valueFontSize: dd.fontSize,
+          valueFontWeight: dd.fontWeight,
+        };
+      });
+
+      const expectedBadges = [
+        { status: 'Pending', rgb: 'rgb(59, 130, 246)', icon: 'Hourglass' },
+        { status: 'Assigned', rgb: 'rgb(14, 165, 233)', icon: 'ClipboardList' },
+        { status: 'EnRoute', rgb: 'rgb(2, 132, 199)', icon: 'Truck' },
+        { status: 'Received', rgb: 'rgb(3, 105, 161)', icon: 'Inbox' },
+      ] as const;
+
+      for (const { status, rgb, icon } of expectedBadges) {
+        const card = page.getByTestId(`job-status-card-${status}`);
+        const cardStyles = await card.evaluate(el => {
+          const cs = window.getComputedStyle(el);
+          const dt = window.getComputedStyle(el.querySelector('dt')!);
+          const dd = window.getComputedStyle(el.querySelector('dd')!);
+          return {
+            borderRadius: cs.borderRadius,
+            boxShadow: cs.boxShadow,
+            paddingTop: cs.paddingTop,
+            paddingLeft: cs.paddingLeft,
+            labelFontSize: dt.fontSize,
+            valueFontSize: dd.fontSize,
+            valueFontWeight: dd.fontWeight,
+          };
+        });
+        expect(cardStyles).toEqual(headlineCardStyles);
+
+        const badge = page.getByTestId(`job-status-badge-${status}`);
+        await expect(badge).toHaveCSS('background-color', rgb);
+        await expect(badge.locator(`svg[data-icon="${icon}"]`)).toBeVisible();
+
+        const badgeBox = await badge.boundingBox();
+        const labelBox = await card.locator('dt').boundingBox();
+        expect(badgeBox).not.toBeNull();
+        expect(labelBox).not.toBeNull();
+        expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(labelBox!.x);
+      }
+    });
+
+    test('should show a loading state until status counts arrive without blocking the rest of the overview', async ({ page }) => {
+      let releaseSummary: () => void = () => {};
+      const summaryHeld = new Promise<void>(resolve => { releaseSummary = resolve; });
+      await page.route('**/api/job/summary/by-status', async route => {
+        await summaryHeld;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ pending: 5, assigned: 2, enRoute: 1, received: 0 }),
+        });
+      });
+
+      await page.reload();
+
+      await expect(page.getByTestId('job-status-loading')).toHaveCount(4);
+      await expect(page.locator('[data-testid="metric-total-jobs"]')).toHaveText('3');
+      await expect(page.getByTestId('recent-jobs').getByText('Job 1')).toBeVisible();
+
+      releaseSummary();
+      await expect(page.getByTestId('job-status-loading')).toHaveCount(0);
+      await expect(page.getByTestId('job-status-count-Pending')).toHaveText('5');
+      await expect(page.getByTestId('job-status-count-Received')).toHaveText('0');
+    });
+
+    test('should show an error state when status counts fail or are malformed while leaving the rest of the overview usable', async ({ page }) => {
+      await page.route('**/api/job/summary/by-status', route =>
+        route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Summary unavailable' }),
+        })
+      );
+
+      await page.reload();
+
+      await expect(page.getByTestId('job-status-error')).toBeVisible();
+      for (const status of ['Pending', 'Assigned', 'EnRoute', 'Received'] as const) {
+        await expect(page.getByTestId(`job-status-card-${status}`).getByText('Failed to load')).toBeVisible();
+        await expect(page.getByTestId(`job-status-count-${status}`)).toHaveCount(0);
+      }
+
+      // Headline metrics, recent jobs and quick actions remain usable
+      await expect(page.locator('[data-testid="metric-total-jobs"]')).toHaveText('3');
+      await expect(page.locator('[data-testid="metric-active-drivers"]')).toHaveText('2');
+      await expect(page.getByTestId('recent-jobs').getByText('Job 1')).toBeVisible();
+      await expect(page.getByText('Create New Job')).toBeVisible();
+
+      // Unexpected wire shape also triggers the error state
+      await page.route('**/api/job/summary/by-status', route =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ pending: 'invalid' }),
+        })
+      );
+      await page.reload();
+      await expect(page.getByTestId('job-status-error')).toBeVisible();
+    });
+
+    test('should update counts from SignalR without re-requesting the API, and re-read over HTTP after reconnecting', async ({ page }) => {
+      const signalR = await mockSignalR(page);
+      let summaryRequests = 0;
+      await page.route('**/api/job/summary/by-status', async route => {
+        summaryRequests += 1;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(statusSummaryState),
+        });
+      });
+
+      await page.reload();
+      await expect.poll(() => signalR.openConnections()).toBe(1);
+      await expect(page.getByTestId('job-status-count-Pending')).toHaveText('1');
+      await expect(page.getByTestId('job-status-count-Assigned')).toHaveText('0');
+      await expect(page.getByTestId('job-status-count-EnRoute')).toHaveText('2');
+      await expect(page.getByTestId('job-status-count-Received')).toHaveText('0');
+      expect(summaryRequests).toBe(1);
+
+      // Push both events the server sends on a job status change: JobStatusUpdated + JobStatusCountsUpdated
+      await expect(async () => {
+        signalR.invoke('JobStatusUpdated', 'job-2', 1);
+        signalR.invoke('JobStatusCountsUpdated', { pending: 0, assigned: 1, enRoute: 2, received: 0 });
+        await expect(page.getByTestId('job-status-count-Pending')).toHaveText('0', { timeout: 1000 });
+        await expect(page.getByTestId('job-status-count-Assigned')).toHaveText('1', { timeout: 1000 });
+      }).toPass();
+
+      // The dashboard must NOT re-request /api/job/summary/by-status on status change
+      expect(summaryRequests).toBe(1);
+
+      // Simulate a lost SignalR connection coming back after jobs changed while disconnected
+      statusSummaryState = { pending: 3, assigned: 2, enRoute: 4, received: 1 };
+      signalR.dropConnection();
+
+      await expect.poll(() => summaryRequests).toBe(2);
+      await expect(page.getByTestId('job-status-count-Pending')).toHaveText('3');
+      await expect(page.getByTestId('job-status-count-Assigned')).toHaveText('2');
+      await expect(page.getByTestId('job-status-count-EnRoute')).toHaveText('4');
+      await expect(page.getByTestId('job-status-count-Received')).toHaveText('1');
     });
   });
 });

@@ -43,6 +43,10 @@ namespace HotshotLogistics.Api.Tests
                 "{\"current\":10.0,\"days30\":20.0,\"days60\":30.0,\"days90\":40.0,\"over90\":50.0,\"total\":150.0}"
             },
             {
+                "JobStatusSummaryResponse",
+                "{\"pending\":4,\"assigned\":2,\"enRoute\":1,\"received\":9}"
+            },
+            {
                 "AccountsReceivableReport",
                 "{\"totalOverdueAmount\":150.0,\"overdueInvoiceCount\":1,\"generatedAt\":\"2026-01-02T03:04:05Z\"," +
                 "\"overdueInvoices\":[{\"invoiceId\":\"inv-1\",\"invoiceNumber\":\"INV-1\",\"customerId\":\"cust-1\"," +

@@ -285,6 +285,69 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         /// <summary>
+        ///     Tests that GetStatusSummaryAsync returns exact counts per status, zero-fills empty statuses,
+        ///     and sums to the total job count for the scoped customer.
+        /// </summary>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [DatabaseFact]
+        public async Task GetStatusSummaryAsync_WithMultiStatusJobs_ReturnsCountsIncludingZeroAndMatchesTotal()
+        {
+            // Arrange: CreateTestJobsAsync inserts 2 Pending and 1 Assigned; add 1 Received so EnRoute remains 0
+            await CreateTestJobsAsync();
+            Job receivedJob = new()
+            {
+                Id = Guid.NewGuid().ToString(),
+                CustomerId = _customerId,
+                Title = Title(4),
+                PickupLocation = new Location { Address = "100 Origin St" },
+                DeliveryLocation = new Location { Address = "200 Destination Ave" },
+                Status = JobStatus.Received,
+                Priority = JobPriority.Medium,
+                Amount = 400.00m,
+                EstimatedDeliveryTime = DateTime.UtcNow.AddHours(5),
+                ScheduledPickupTime = DateTime.UtcNow.AddHours(1),
+                Pricing = new PricingDetails { TotalAmount = 400.00m },
+                CreatedAt = DateTime.UtcNow,
+            };
+            _cleanup.TrackJob(receivedJob.Id);
+            await _jobRepository.CreateJobAsync(receivedJob);
+
+            JobFilterDto filter = new() { CustomerId = _customerId };
+
+            // Act
+            JobStatusSummaryDto summary = await _jobRepository.GetStatusSummaryAsync(filter);
+            int total = await _jobRepository.GetJobCountAsync(filter);
+
+            // Assert
+            summary.Should().NotBeNull();
+            summary.Pending.Should().Be(2);
+            summary.Assigned.Should().Be(1);
+            summary.EnRoute.Should().Be(0);
+            summary.Received.Should().Be(1);
+            (summary.Pending + summary.Assigned + summary.EnRoute + summary.Received).Should().Be(total);
+        }
+
+        /// <summary>
+        ///     Tests that GetStatusSummaryAsync returns zeros for all four statuses when no jobs match.
+        /// </summary>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [DatabaseFact]
+        public async Task GetStatusSummaryAsync_WhenNoJobsExist_ReturnsAllZeros()
+        {
+            // Arrange: no jobs created for this customer
+            JobFilterDto filter = new() { CustomerId = _customerId };
+
+            // Act
+            JobStatusSummaryDto summary = await _jobRepository.GetStatusSummaryAsync(filter);
+
+            // Assert
+            summary.Pending.Should().Be(0);
+            summary.Assigned.Should().Be(0);
+            summary.EnRoute.Should().Be(0);
+            summary.Received.Should().Be(0);
+        }
+
+        /// <summary>
         ///     Tests that filtering by multiple statuses works correctly.
         /// </summary>
         /// <returns>A task representing the asynchronous operation.</returns>

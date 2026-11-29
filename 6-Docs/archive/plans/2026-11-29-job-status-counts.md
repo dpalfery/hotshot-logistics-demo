@@ -2,7 +2,7 @@
 id: plans/2026-11-29-job-status-counts
 title: Job status counts summary API, SignalR push, and dashboard overview cards
 doc-type: plan
-status: draft
+status: archived
 component: Api
 owner: 'unassigned'
 last-reviewed: 2026-11-29
@@ -14,7 +14,7 @@ impact-components:
 
 # Job status counts summary API, SignalR push, and dashboard overview cards
 
-Status: In progress
+Status: Completed
 Date: 2026-11-29
 Goal: Expose single-request atomic job status counts on the platform API, push updated counts over SignalR whenever job statuses change, and display four live status cards on the admin dashboard overview.
 
@@ -114,18 +114,18 @@ Goal: Expose single-request atomic job status counts on the platform API, push u
 
 | ID | Destination | Documentation impact | Impact components | Last reviewed | Status | ADR disposition |
 |---|---|---|---|---|---|---|
-| D1 | [`6-Docs/api/architecture.md#components-and-interfaces`](../api/architecture.md#components-and-interfaces) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: extends the existing `JobController` route table with two-segment `GET /api/Job/summary/by-status` to avoid `{id}` shadowing without introducing a new API boundary or cross-cutting routing pattern |
-| D2 | [`6-Docs/api/architecture.md#authorization`](../api/architecture.md#authorization) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: composes existing operational role claims (`Admin`, `Manager`, `Driver`) using the established `AuthorizationPolicies` pattern on a single endpoint |
-| D3 | [`6-Docs/api/architecture.md#data-models`](../api/architecture.md#data-models) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: applies the repository's native ADO.NET pattern via a single `GROUP BY Status` SQL read over `IX_Jobs_Status` with C# zero-filling |
-| D4 | [`6-Docs/api/architecture.md#realtime-hub`](../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: adds one typed client event (`JobStatusCountsUpdated`) on the existing `/realtime` hub and `RealtimeGroups.Admins` broadcast path without altering hub topology |
-| D5 | [`6-Docs/admin-dashboard/architecture.md#architecture`](../admin-dashboard/architecture.md#architecture) | extends-component | admin-dashboard | 2026-11-29 | Archived | no ADR — ADR waiver: component-scoped TanStack Query cache-key isolation (`['job-status-counts']`) and SignalR reconnect refetch handling within `DashboardOverview` |
-| D6 | [`6-Docs/admin-dashboard/architecture.md#components-and-interfaces`](../admin-dashboard/architecture.md#components-and-interfaces) | extends-component | admin-dashboard | 2026-11-29 | Archived | no ADR — ADR waiver: applies the existing React coding standard by defining Tailwind `@theme` custom properties in `globals.css` rather than inline styles |
-| H1 | [`6-Docs/api/architecture.md#data-models`](../api/architecture.md#data-models) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: endpoint response record (`JobStatusSummaryResponse`) and domain summary DTO (`JobStatusSummaryDto`) following existing `sealed record` DTO conventions |
-| H2 | [`6-Docs/api/architecture.md#components-and-interfaces`](../api/architecture.md#components-and-interfaces) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: documents the delivered `GET /api/Job/summary/by-status` endpoint and OpenAPI response contract under `JobController` |
-| H3 | [`6-Docs/api/architecture.md#data-models`](../api/architecture.md#data-models) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: repository aggregation contract (`IJobRepository.GetStatusSummaryAsync`) and zero-fill invariant within the existing ADO.NET persistence layer |
-| H4 | [`6-Docs/api/architecture.md#realtime-hub`](../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: extends post-commit SignalR broadcasting in `JobService` and `RealtimeService` with existing non-throwing error-handling semantics |
-| H5 | [`6-Docs/admin-dashboard/architecture.md#architecture`](../admin-dashboard/architecture.md#architecture) | extends-component | admin-dashboard | 2026-11-29 | Archived | no ADR — ADR waiver: extends the dashboard `SignalRService` wrapper with `JobStatusCountsUpdated` and `onReconnected` listeners over the existing `/realtime` hub connection |
-| H6 | [`6-Docs/admin-dashboard/architecture.md#error-handling`](../admin-dashboard/architecture.md#error-handling) | extends-component | admin-dashboard | 2026-11-29 | Archived | no ADR — ADR waiver: extends `apiService` trust-boundary validation (`parseJobStatusCounts`) using the established response-parser pattern |
-| H7 | [`6-Docs/admin-dashboard/architecture.md#components-and-interfaces`](../admin-dashboard/architecture.md#components-and-interfaces) | extends-component | admin-dashboard | 2026-11-29 | Archived | no ADR — ADR waiver: presentation component composition (`JobStatusCards`) and isolated loading/error UI matching existing `StatCard` conventions |
+| D1 | [`6-Docs/api/architecture.md#components-and-interfaces`](../../api/architecture.md#components-and-interfaces) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: extends the existing `JobController` route table with two-segment `GET /api/Job/summary/by-status` to avoid `{id}` shadowing without introducing a new API boundary or cross-cutting routing pattern |
+| D2 | [`6-Docs/api/architecture.md#authorization`](../../api/architecture.md#authorization) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: composes existing operational role claims (`Admin`, `Manager`, `Driver`) using the established `AuthorizationPolicies` pattern on a single endpoint |
+| D3 | [`6-Docs/api/architecture.md#data-models`](../../api/architecture.md#data-models) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: applies the repository's native ADO.NET pattern via a single `GROUP BY Status` SQL read over `IX_Jobs_Status` with C# zero-filling |
+| D4 | [`6-Docs/api/architecture.md#realtime-hub`](../../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: adds one typed client event (`JobStatusCountsUpdated`) on the existing `/realtime` hub and `RealtimeGroups.Admins` broadcast path without altering hub topology |
+| D5 | [`6-Docs/admin-dashboard/architecture.md#architecture`](../../admin-dashboard/architecture.md#architecture) | extends-component | admin-dashboard | 2026-11-29 | Archived | no ADR — ADR waiver: component-scoped TanStack Query cache-key isolation (`['job-status-counts']`) and SignalR reconnect refetch handling within `DashboardOverview` |
+| D6 | [`6-Docs/admin-dashboard/architecture.md#components-and-interfaces`](../../admin-dashboard/architecture.md#components-and-interfaces) | extends-component | admin-dashboard | 2026-11-29 | Archived | no ADR — ADR waiver: applies the existing React coding standard by defining Tailwind `@theme` custom properties in `globals.css` rather than inline styles |
+| H1 | [`6-Docs/api/architecture.md#data-models`](../../api/architecture.md#data-models) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: endpoint response record (`JobStatusSummaryResponse`) and domain summary DTO (`JobStatusSummaryDto`) following existing `sealed record` DTO conventions |
+| H2 | [`6-Docs/api/architecture.md#components-and-interfaces`](../../api/architecture.md#components-and-interfaces) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: documents the delivered `GET /api/Job/summary/by-status` endpoint and OpenAPI response contract under `JobController` |
+| H3 | [`6-Docs/api/architecture.md#data-models`](../../api/architecture.md#data-models) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: repository aggregation contract (`IJobRepository.GetStatusSummaryAsync`) and zero-fill invariant within the existing ADO.NET persistence layer |
+| H4 | [`6-Docs/api/architecture.md#realtime-hub`](../../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | Archived | no ADR — ADR waiver: extends post-commit SignalR broadcasting in `JobService` and `RealtimeService` with existing non-throwing error-handling semantics |
+| H5 | [`6-Docs/admin-dashboard/architecture.md#architecture`](../../admin-dashboard/architecture.md#architecture) | extends-component | admin-dashboard | 2026-11-29 | Archived | no ADR — ADR waiver: extends the dashboard `SignalRService` wrapper with `JobStatusCountsUpdated` and `onReconnected` listeners over the existing `/realtime` hub connection |
+| H6 | [`6-Docs/admin-dashboard/architecture.md#error-handling`](../../admin-dashboard/architecture.md#error-handling) | extends-component | admin-dashboard | 2026-11-29 | Archived | no ADR — ADR waiver: extends `apiService` trust-boundary validation (`parseJobStatusCounts`) using the established response-parser pattern |
+| H7 | [`6-Docs/admin-dashboard/architecture.md#components-and-interfaces`](../../admin-dashboard/architecture.md#components-and-interfaces) | extends-component | admin-dashboard | 2026-11-29 | Archived | no ADR — ADR waiver: presentation component composition (`JobStatusCards`) and isolated loading/error UI matching existing `StatCard` conventions |
 
 

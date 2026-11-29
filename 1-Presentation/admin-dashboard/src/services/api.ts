@@ -1,6 +1,6 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
-import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { Job, JobStatus, JobStatusCounts, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
 
@@ -71,6 +71,30 @@ function parseJobsPage(data: unknown): PagedResult<Job> {
   }
 
   return { ...data, items } as unknown as PagedResult<Job>;
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/** Validates the wire shape of `GET /api/Job/summary/by-status` and `JobStatusCountsUpdated`. */
+export function parseJobStatusCounts(data: unknown): JobStatusCounts {
+  if (
+    !isRecord(data) ||
+    !isNonNegativeInteger(data.pending) ||
+    !isNonNegativeInteger(data.assigned) ||
+    !isNonNegativeInteger(data.enRoute) ||
+    !isNonNegativeInteger(data.received)
+  ) {
+    throw unexpectedResponse('/job/summary/by-status');
+  }
+
+  return {
+    pending: data.pending,
+    assigned: data.assigned,
+    enRoute: data.enRoute,
+    received: data.received,
+  };
 }
 
 function parseDrivers(data: unknown): Driver[] {
@@ -215,6 +239,11 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  /** Gets the atomic job counts across all four statuses in a single request. */
+  async getJobStatusSummary(): Promise<JobStatusCounts> {
+    return parseJobStatusCounts(await this.request<unknown>('/job/summary/by-status'));
   }
 
   async getJobById(id: string): Promise<Job> {

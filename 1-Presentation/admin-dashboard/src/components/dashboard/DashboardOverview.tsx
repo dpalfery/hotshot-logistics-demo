@@ -4,8 +4,9 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
-import { apiService } from '@/services/api';
+import { apiService, parseJobStatusCounts } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
+import { JobStatusCards, JobStatusCardsState } from './JobStatusCards';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
 
@@ -23,6 +24,16 @@ export function DashboardOverview() {
     queryKey: ['jobs', 'active-count'],
     queryFn: () => apiService.getActiveJobCount(),
     retry: false,
+  });
+
+  // Kept outside the 'jobs' key prefix so live status updates update it directly from SignalR
+  // without re-requesting the endpoint; HTTP refetch runs only on initial load and after reconnect.
+  const jobStatusCountsQuery = useQuery({
+    queryKey: ['job-status-counts'],
+    queryFn: () => apiService.getJobStatusSummary(),
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   const driversQuery = useQuery({
@@ -59,15 +70,41 @@ export function DashboardOverview() {
     invoicesQuery.isError ? 'invoices' : null,
   ].filter(name => name !== null);
 
-  // A job status update changes the totals and the recent jobs; refetch every job query (they share the 'jobs' key prefix)
+  // A job status update changes the totals and the recent jobs; refetch every job query (they share the 'jobs' key prefix).
+  // Job status counts arrive directly on JobStatusCountsUpdated without an HTTP request, and refetch over HTTP only after reconnect.
   const subscribeToJobUpdates = useCallback((service: SignalRService) => {
     const refreshJobs = () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
+    const updateStatusCounts = (payload: unknown) => {
+      try {
+        const counts = parseJobStatusCounts(payload);
+        queryClient.setQueryData(['job-status-counts'], counts);
+      } catch {
+        // Ignore malformed live frames rather than polling the API on each event
+      }
+    };
+    const refreshAfterReconnect = () => {
+      void queryClient.invalidateQueries({ queryKey: ['job-status-counts'] });
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    };
+
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
+    service.onJobStatusCountsUpdated(updateStatusCounts);
+    service.onReconnected(refreshAfterReconnect);
+    return () => {
+      service.offJobStatusUpdated(refreshJobs);
+      service.offJobStatusCountsUpdated(updateStatusCounts);
+      service.offReconnected(refreshAfterReconnect);
+    };
   }, [queryClient]);
   const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
+
+  const jobStatusCounts: JobStatusCardsState = jobStatusCountsQuery.isError
+    ? { status: 'error' }
+    : jobStatusCountsQuery.data
+      ? { status: 'data', counts: jobStatusCountsQuery.data }
+      : { status: 'loading' };
 
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
@@ -139,6 +176,8 @@ export function DashboardOverview() {
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <JobStatusCards state={jobStatusCounts} />
 
             <RecentJobs state={recentJobs} />
 

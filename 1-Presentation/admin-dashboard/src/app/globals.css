@@ -8,6 +8,10 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-job-pending: #3B82F6;
+  --color-job-assigned: #0EA5E9;
+  --color-job-en-route: #0284C7;
+  --color-job-received: #0369A1;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
