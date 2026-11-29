@@ -32,6 +32,18 @@ export enum JobStatus {
   Received = 'Received'
 }
 
+export interface JobStatusCounts {
+  pending: number;
+  assigned: number;
+  enRoute: number;
+  received: number;
+}
+
+export interface JobStatusCountsSnapshot {
+  counts: JobStatusCounts;
+  revision: number;
+}
+
 export enum JobPriority {
   Low = 'Low',
   Normal = 'Normal',

@@ -9,6 +9,11 @@ interface MockSocket {
   closed: boolean;
 }
 
+interface HubRead {
+  socket: MockSocket;
+  invocationId: string;
+}
+
 export interface SignalRMock {
   /** Number of sockets that completed the SignalR handshake and have not closed. */
   openConnections(): number;
@@ -16,6 +21,16 @@ export interface SignalRMock {
   negotiateAuthorizations(): (string | undefined)[];
   /** The URL of every WebSocket the client opened, in order. */
   socketUrls(): string[];
+  /** Total negotiate attempts, including attempts that have not produced a socket yet. */
+  connectionAttempts(): number;
+  /** Number of GetJobStatusCounts hub invocations received. */
+  jobStatusReads(): number;
+  /** Release a handshake acknowledgement previously held by the holdHandshake option. */
+  releaseHandshake(): void;
+  /** Complete the oldest unanswered GetJobStatusCounts invocation. */
+  completeJobStatusRead(snapshot: unknown): void;
+  /** Close the current live socket to exercise automatic reconnect. */
+  forceRecovery(): void;
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
 }
@@ -25,9 +40,17 @@ export interface SignalRMock {
  * answered by the test, so the app runs its real SignalR client unchanged. Call it before the page
  * loads (or reload afterwards), and only in the tests that need live updates.
  */
-export async function mockSignalR(page: Page): Promise<SignalRMock> {
+export async function mockSignalR(
+  page: Page,
+  options: { holdHandshake?: boolean } = {}
+): Promise<SignalRMock> {
   const sockets: MockSocket[] = [];
   const negotiateAuthorizations: (string | undefined)[] = [];
+  const pendingReads: HubRead[] = [];
+  let connectionAttempts = 0;
+  let jobStatusReads = 0;
+  let handshakeHeld = options.holdHandshake ?? false;
+  const pendingHandshakes: Array<() => void> = [];
 
   await page.route('**/realtime/negotiate**', async route => {
     // The client sends credentials, so CORS needs the exact origin rather than a wildcard
@@ -41,6 +64,7 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
       await route.fulfill({ status: 204, headers });
       return;
     }
+    connectionAttempts += 1;
     negotiateAuthorizations.push(route.request().headers()['authorization']);
     await route.fulfill({
       status: 200,
@@ -63,7 +87,20 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
       // The first message is the handshake request; answer it, then the client treats the connection as started
       if (!socket.handshakeDone && typeof message === 'string' && message.includes('"protocol"')) {
         socket.handshakeDone = true;
-        route.send(`{}${RECORD_SEPARATOR}`);
+        const acknowledge = () => route.send(`{}${RECORD_SEPARATOR}`);
+        if (handshakeHeld) {
+          pendingHandshakes.push(acknowledge);
+        } else {
+          acknowledge();
+        }
+        return;
+      }
+
+      if (typeof message !== 'string') return;
+      const invocation = JSON.parse(message.replace(RECORD_SEPARATOR, ''));
+      if (invocation.type === 1 && invocation.target === 'GetJobStatusCounts') {
+        jobStatusReads += 1;
+        pendingReads.push({ socket, invocationId: invocation.invocationId });
       }
     });
     route.onClose(() => {
@@ -77,6 +114,25 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
     openConnections: () => open().length,
     negotiateAuthorizations: () => [...negotiateAuthorizations],
     socketUrls: () => sockets.map(socket => socket.route.url()),
+    connectionAttempts: () => connectionAttempts,
+    jobStatusReads: () => jobStatusReads,
+    releaseHandshake() {
+      handshakeHeld = false;
+      pendingHandshakes.splice(0).forEach(acknowledge => acknowledge());
+    },
+    completeJobStatusRead(snapshot) {
+      const pending = pendingReads.shift();
+      if (!pending) throw new Error('No pending GetJobStatusCounts invocation');
+      pending.socket.route.send(
+        JSON.stringify({ type: 3, invocationId: pending.invocationId, result: snapshot }) +
+        RECORD_SEPARATOR
+      );
+    },
+    forceRecovery() {
+      const socket = open().at(-1);
+      if (!socket) throw new Error('No open SignalR connection to force closed');
+      socket.route.close({ code: 1011, reason: 'forced recovery' });
+    },
     invoke(target, ...args) {
       const socket = open().at(-1);
       if (!socket) {

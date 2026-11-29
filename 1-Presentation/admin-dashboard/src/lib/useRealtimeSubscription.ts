@@ -3,61 +3,72 @@
 import { useEffect, useState } from 'react';
 import { signalRService, SignalRService } from '@/services/signalr';
 
-// One connection serves every mounted consumer. The last one to leave closes it.
 let activeSubscribers = 0;
 
+interface RealtimeLifecycleHooks {
+  onReady?: (service: SignalRService, generation: number) => void;
+  onUnavailable?: (error: unknown) => void;
+  onLost?: () => void;
+}
+
 /**
- * Keeps the SignalR connection open while the calling component is mounted and registers its
- * handlers on it. `subscribe` registers the handlers and returns the function that removes them;
- * pass a stable function (`useCallback`), because a new one reconnects.
- *
- * @returns true when the connection could not be opened, so the view can say live updates are off.
+ * Keeps the one shared SignalR connection alive. `subscribe` runs only after start readiness and
+ * lifecycle hooks are generation-bound so an old connection cannot publish into a new one.
  */
-export function useRealtimeSubscription(subscribe: (service: SignalRService) => () => void): boolean {
+export function useRealtimeSubscription(
+  subscribe: (service: SignalRService) => () => void,
+  hooks: RealtimeLifecycleHooks = {}
+): boolean {
   const [connectionFailed, setConnectionFailed] = useState(false);
+  const { onReady, onUnavailable, onLost } = hooks;
 
   useEffect(() => {
-    // StrictMode runs this effect, its cleanup and this effect again: a connection attempt that
-    // the cleanup has already cancelled must not register handlers or report a failure
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
-
     activeSubscribers += 1;
 
-    const connect = async () => {
-      try {
-        await signalRService.connect();
-        if (cancelled) {
-          if (activeSubscribers === 0) {
-            void signalRService.disconnect().catch(error => {
-              console.error('Failed to disconnect from SignalR:', error);
-            });
-          }
-          return;
-        }
+    const unsubscribeLifecycle = signalRService.onConnectionLifecycle(event => {
+      if (cancelled) return;
+      if (event.status === 'ready') {
+        setConnectionFailed(false);
+        onReady?.(signalRService, event.generation);
+      } else {
+        setConnectionFailed(true);
+        onLost?.();
+      }
+    });
+
+    void signalRService.connect()
+      .then(() => {
+        if (cancelled) return;
         setConnectionFailed(false);
         unsubscribe = subscribe(signalRService);
-      } catch (error) {
+        onReady?.(signalRService, signalRService.connectionGeneration);
+      })
+      .catch(error => {
         if (cancelled) return;
         console.error('Failed to connect to SignalR:', error);
         setConnectionFailed(true);
-      }
-    };
-
-    void connect();
+        onUnavailable?.(error);
+      });
 
     return () => {
       cancelled = true;
+      unsubscribeLifecycle();
       unsubscribe?.();
       activeSubscribers -= 1;
       if (activeSubscribers > 0) return;
-
-      activeSubscribers = 0;
-      void signalRService.disconnect().catch(error => {
-        console.error('Failed to disconnect from SignalR:', error);
+      // React StrictMode runs every cleanup immediately before remounting the same subscribers.
+      // Deferring the final close to a microtask lets that remount keep the one pending start.
+      void Promise.resolve().then(() => {
+        if (activeSubscribers > 0) return;
+        activeSubscribers = 0;
+        void signalRService.disconnect().catch(error => {
+          console.error('Failed to disconnect from SignalR:', error);
+        });
       });
     };
-  }, [subscribe]);
+  }, [subscribe, onReady, onUnavailable, onLost]);
 
   return connectionFailed;
 }
