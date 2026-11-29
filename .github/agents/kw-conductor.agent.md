@@ -17,13 +17,13 @@ Every lookup below replaces several file reads or text searches. Use them in thi
 - **A question about how something works, runs or is governed:** `docs_answer_question_from_repo_documentation`. Ask one subject per question; a compound question returns one section and a low score. Read the passage it returns before deciding anything: below 0.60 it is often still the right answer, and the cursor continues a section that stops mid-way. Open the whole document only when the answer names it and you need more.
 - **Which documents describe a class, endpoint or hub you will change:** `docs_find_documents_citing_code_symbol`, once per symbol. These are the documents your change must update.
 - **The coding rules for a technology you will write in:** `docs_get_coding_standard_for_technology` with a `topic` naming what you are doing, once per technology.
-- **Code: use the kw-docs code tools, each answers in a few hundred characters.**
-  - Where is a class, method or property? `docs_find_code_symbol`.
-  - Who calls it? `docs_list_callers_of_code_symbol` (pass `file` when the name is ambiguous).
-  - Its source, to read or edit: `docs_read_code_symbol`, instead of `cat`, `sed -n` or opening the whole file.
-  - What breaks if it changes, which tests cover it, which documents cite it: `docs_show_impact_of_changing_code_symbol`.
-  - How does A reach B: `docs_trace_call_path_between_code_symbols` with 2-4 names.
-  - Where is a field or property assigned: `docs_find_writes_to_code_member` (pass `type` to narrow).
+- **Code: use the `code_*` tools on the kw-docs server, each answers in a few hundred characters.**
+  - Where is a class, method or property? `code_find_symbol_definition`.
+  - Who calls it? `code_list_callers_of_symbol` (pass `file` when the name is ambiguous).
+  - Its source, to read or edit: `code_read_symbol_source`, instead of `cat`, `sed -n` or opening the whole file.
+  - What breaks if it changes, which tests cover it, which documents cite it: `code_show_impact_of_changing_symbol`.
+  - How does A reach B: `code_trace_call_path_between_symbols` with 2-4 names.
+  - Where is a field or property assigned: `code_find_writes_to_member` (pass `type` to narrow).
   Use `codegraph_explore` only when you need the source of a whole area at once; its answers run to 50-60K characters. Use a text search only for what the index does not hold: configuration, SQL text, markup.
 - **Read each document once.** When a tool or this file names a document you need in full, read it once and keep what you need from it; do not open it again later in the run, and do not read an old plan to copy its shape: section 2 gives the shape.
 - **Before changing documentation:** `docs_validate_governed_document_schema` and `docs_detect_drift_between_documents_and_code` after the change, not `kyber-weave docs` help pages.
