@@ -2,7 +2,7 @@
 id: plans/2026-11-28-job-status-counts
 title: Job status counts
 doc-type: plan
-status: current
+status: archived
 component: Api
 owner: unassigned
 last-reviewed: 2026-11-29
@@ -16,7 +16,7 @@ impact-components:
 
 # Job status counts
 
-**Status: Review required, 2026-11-29.**
+**Status: Archived, 2026-11-29.**
 
 ## Problem and goal
 
@@ -294,18 +294,18 @@ request is verified independently at the SQL-to-wire and mocked-wire-to-browser 
 
 | ID | Canonical destination | Durable content migrated | Status |
 |---|---|---|---|
-| D1 | [Job status counts](../api/architecture.md#job-status-counts) | Existing stored source, one aggregate, no count store. | Migrated. no ADR — ADR waiver: established persistence pattern |
-| D2 | [Job status counts](../api/architecture.md#job-status-counts) and [Realtime hub](../api/architecture.md#realtime-hub) | `ManagerOrAdmin` HTTP/read access and `admins` push audience. | Migrated. no ADR — ADR waiver: applies existing job access policy |
-| D3 | [Job status counts](../api/architecture.md#job-status-counts) and [Realtime hub](../api/architecture.md#realtime-hub) | Post-persistence mutation publication independent of legacy status delivery. | Migrated. no ADR — ADR waiver: extends established best-effort SignalR behavior |
-| D4 | [Dashboard overview](../admin-dashboard/architecture.md#overview) | Shared card treatment, placement, icons, colours, and independent states. | Migrated. no ADR — ADR waiver: reversible presentation implementation |
-| D5 | [Job status counts](../api/architecture.md#job-status-counts) | Route, exact response, counts-only size, and 200/401/403 contract. | Migrated. no ADR — ADR waiver: API contract refinement |
-| D6 | [Job status counts](../api/architecture.md#job-status-counts) | One-moment serializable aggregate, zero mapping, and fail-closed status handling. | Migrated. no ADR — ADR waiver: repository consistency implementation |
-| D7 | [Realtime hub](../api/architecture.md#realtime-hub) and [Dashboard architecture](../admin-dashboard/architecture.md) | Ordered `{counts,revision}` bootstrap/push contract, reconnect read, and stale rejection. | Migrated. no ADR — ADR waiver: refines existing realtime client pattern |
-| D8 | [API testing strategy](../api/architecture.md#testing-strategy) and [Dashboard testing strategy](../admin-dashboard/architecture.md#testing-strategy) | Independent SQL-to-wire and mocked-wire-to-browser proof boundaries. | Migrated. Documentation waiver for the transient harness limitation; the canonical testing sections record the surviving verification contract |
-| D9 | [API testing strategy](../api/architecture.md#testing-strategy) | Focused compatibility verification after the constructor dependency change. | Migrated. no ADR — ADR waiver: test caller adjustment is implementation detail |
+| D1 | [Job status counts](../../api/architecture.md#job-status-counts) | Existing stored source, one aggregate, no count store. | Migrated. no ADR — ADR waiver: established persistence pattern |
+| D2 | [Job status counts](../../api/architecture.md#job-status-counts) and [Realtime hub](../../api/architecture.md#realtime-hub) | `ManagerOrAdmin` HTTP/read access and `admins` push audience. | Migrated. no ADR — ADR waiver: applies existing job access policy |
+| D3 | [Job status counts](../../api/architecture.md#job-status-counts) and [Realtime hub](../../api/architecture.md#realtime-hub) | Post-persistence mutation publication independent of legacy status delivery. | Migrated. no ADR — ADR waiver: extends established best-effort SignalR behavior |
+| D4 | [Dashboard overview](../../admin-dashboard/architecture.md#overview) | Shared card treatment, placement, icons, colours, and independent states. | Migrated. no ADR — ADR waiver: reversible presentation implementation |
+| D5 | [Job status counts](../../api/architecture.md#job-status-counts) | Route, exact response, counts-only size, and 200/401/403 contract. | Migrated. no ADR — ADR waiver: API contract refinement |
+| D6 | [Job status counts](../../api/architecture.md#job-status-counts) | One-moment serializable aggregate, zero mapping, and fail-closed status handling. | Migrated. no ADR — ADR waiver: repository consistency implementation |
+| D7 | [Realtime hub](../../api/architecture.md#realtime-hub) and [Dashboard architecture](../../admin-dashboard/architecture.md) | Ordered `{counts,revision}` bootstrap/push contract, reconnect read, and stale rejection. | Migrated. no ADR — ADR waiver: refines existing realtime client pattern |
+| D8 | [API testing strategy](../../api/architecture.md#testing-strategy) and [Dashboard testing strategy](../../admin-dashboard/architecture.md#testing-strategy) | Independent SQL-to-wire and mocked-wire-to-browser proof boundaries. | Migrated. Documentation waiver for the transient harness limitation; the canonical testing sections record the surviving verification contract |
+| D9 | [API testing strategy](../../api/architecture.md#testing-strategy) | Focused compatibility verification after the constructor dependency change. | Migrated. no ADR — ADR waiver: test caller adjustment is implementation detail |
 | AP1 | Documentation waiver — approval provenance remains in the permanent `## Decisions` table; the plan index records review-required status. | Approval to execute the plan. | Documentation waiver: transient process approval has no product invariant |
-| Api | [Job status counts](../api/architecture.md#job-status-counts) and [Realtime hub](../api/architecture.md#realtime-hub) | API design harvest: contract, source semantics, roles, and live audience. | Migrated; documentation-impact: update; impact-components: Api; last-reviewed: 2026-11-29 |
-| admin-dashboard | [Dashboard overview](../admin-dashboard/architecture.md#overview), [Error handling](../admin-dashboard/architecture.md#error-handling), and [Testing strategy](../admin-dashboard/architecture.md#testing-strategy) | Dashboard design harvest: cards, independent states, updates, and reconnect recovery. | Migrated; documentation-impact: update; impact-components: admin-dashboard; last-reviewed: 2026-11-29 |
+| Api | [Job status counts](../../api/architecture.md#job-status-counts) and [Realtime hub](../../api/architecture.md#realtime-hub) | API design harvest: contract, source semantics, roles, and live audience. | Migrated; documentation-impact: update; impact-components: Api; last-reviewed: 2026-11-29 |
+| admin-dashboard | [Dashboard overview](../../admin-dashboard/architecture.md#overview), [Error handling](../../admin-dashboard/architecture.md#error-handling), and [Testing strategy](../../admin-dashboard/architecture.md#testing-strategy) | Dashboard design harvest: cards, independent states, updates, and reconnect recovery. | Migrated; documentation-impact: update; impact-components: admin-dashboard; last-reviewed: 2026-11-29 |
 
 PR note: browser-to-database verification — SQL-to-wire and mocked-wire-to-browser are proven separately, not by one
 real browser-to-database run.
