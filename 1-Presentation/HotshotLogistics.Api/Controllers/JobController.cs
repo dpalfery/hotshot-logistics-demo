@@ -50,6 +50,25 @@ namespace HotshotLogistics.Api.Controllers
         }
 
         /// <summary>
+        ///     Gets the platform-wide counts of Pending, Assigned, EnRoute and Received jobs in one snapshot.
+        ///     Available to admins, managers and drivers. No job records are returned.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>All four counts, including zero for statuses without jobs.</returns>
+        [HttpGet("status-counts")]
+        [EndpointSummary("Get a snapshot of all four job status counts")]
+        [EndpointDescription("Admins, managers and drivers can read this platform-wide summary. Empty statuses return zero; no job records are returned.")]
+        [Authorize(Roles = $"{AuthorizationPolicies.Admin},{AuthorizationPolicies.Manager},{AuthorizationPolicies.Driver}")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        [ProducesResponseType(typeof(JobStatusCounts), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        public async Task<ActionResult<JobStatusCounts>> GetJobStatusCounts(CancellationToken cancellationToken = default)
+        {
+            return Ok(await _jobRepository.GetJobStatusCountsAsync(cancellationToken));
+        }
+
+        /// <summary>
         ///     Gets all jobs with optional filtering and pagination.
         /// </summary>
         /// <param name="status">Filter by job status.</param>

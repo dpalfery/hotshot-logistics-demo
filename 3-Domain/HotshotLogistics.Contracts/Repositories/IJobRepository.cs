@@ -15,6 +15,16 @@ namespace HotshotLogistics.Contracts.Repositories
         Task<IEnumerable<Job>> GetJobsAsync(CancellationToken cancellationToken = default);
 
         /// <summary>
+        ///     Counts all stored jobs by status in one consistent read.
+        /// </summary>
+        Task<JobStatusCounts> GetJobStatusCountsAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
+        ///     Records a tracking update without writing stale job details back to storage.
+        /// </summary>
+        Task<bool> TouchJobAsync(string id, CancellationToken cancellationToken = default);
+
+        /// <summary>
         ///     Gets a job by its identifier.
         /// </summary>
         /// <param name="id">The job identifier.</param>

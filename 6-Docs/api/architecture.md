@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-28
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,14 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status counts
+
+`GET /api/job/status-counts` is listed in the OpenAPI job contract. Admins, managers, and drivers can request this
+platform-wide snapshot. A successful response contains four nonnegative integer properties: `pending`, `assigned`,
+`enRoute`, and `received`. A status with no jobs is zero. There are no job records, filters, or pagination.
+The repository reads the same SQL Server `Jobs` table as the jobs list and computes all four values in one
+consistent aggregate. The four counts sum to the number of jobs in that snapshot.
 
 ## Data models
 
@@ -128,3 +136,9 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+After a committed job create, update, assignment, or deletion, `JobService` reads the same summary and publishes
+`JobStatusCountsUpdated(counts)` to `admins` only. It sends the four-value snapshot, not an instruction to fetch it.
+The API orders snapshot reads and sends within the host. A publication failure is logged without failing an already
+committed write. The authorized `SubscribeToJobStatusCounts` hub method confirms group membership before the dashboard
+reads the initial snapshot and again after reconnect.

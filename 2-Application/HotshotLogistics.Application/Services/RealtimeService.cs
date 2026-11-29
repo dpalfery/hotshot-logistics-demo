@@ -152,6 +152,13 @@ namespace HotshotLogistics.Application.Services
             }
         }
 
+        /// <inheritdoc />
+        public Task BroadcastJobStatusCountsUpdate(JobStatusCounts counts)
+        {
+            return signalRClient.SendToGroupAsync(
+                RealtimeGroups.Admins, nameof(IRealtimeHubClient.JobStatusCountsUpdated), counts);
+        }
+
         /// <summary>
         ///     Broadcast driver status change to relevant clients
         /// </summary>

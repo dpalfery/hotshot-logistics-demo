@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using FluentAssertions;
 using HotshotLogistics.Application.Authorization;
 using Microsoft.AspNetCore.Authentication;
@@ -88,6 +89,27 @@ namespace HotshotLogistics.Api.Tests
             response.StatusCode.Should().Be(
                 HttpStatusCode.OK,
                 "the host must serve an endpoint outside the gate, which proves the 401 responses above come from authorization and not from a broken pipeline");
+        }
+
+        [Fact]
+        public async Task SwaggerDocument_DescribesTheJobStatusCountsContract()
+        {
+            await using WebApplicationFactory<Program> factory = CreateFactory("Development");
+            using HttpClient client = factory.CreateClient();
+            using JsonDocument document = JsonDocument.Parse(
+                await client.GetStringAsync(s_swaggerDocumentEndpoint, TestContext.Current.CancellationToken));
+
+            JsonElement operation = document.RootElement.GetProperty("paths")
+                .GetProperty("/api/Job/status-counts").GetProperty("get");
+            JsonElement responses = operation.GetProperty("responses");
+            Assert.True(responses.TryGetProperty("401", out _));
+            Assert.True(responses.TryGetProperty("403", out _));
+            Assert.Contains("admins, managers and drivers",
+                operation.GetProperty("description").GetString()!, StringComparison.OrdinalIgnoreCase);
+            JsonElement schema = document.RootElement.GetProperty("components").GetProperty("schemas")
+                .GetProperty("JobStatusCounts").GetProperty("properties");
+            Assert.Equal(new[] { "assigned", "enRoute", "pending", "received" },
+                schema.EnumerateObject().Select(property => property.Name).Order());
         }
 
         [Fact]
