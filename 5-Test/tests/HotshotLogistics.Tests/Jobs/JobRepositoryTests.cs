@@ -5,6 +5,7 @@
 using FluentAssertions;
 using HotshotLogistics.Data;
 using HotshotLogistics.Domain.Entities;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 
 namespace HotshotLogistics.Tests.Jobs
@@ -57,6 +58,16 @@ namespace HotshotLogistics.Tests.Jobs
         public async ValueTask DisposeAsync()
         {
             await _cleanup.CleanUpAsync();
+        }
+
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_CountsAnAbsentStatusAsZero()
+        {
+            JobRepository repository = new IsolatedJobRepository(new SummaryTestConnectionFactory());
+
+            JobStatusSummary summary = await repository.GetJobStatusSummaryAsync();
+
+            summary.Should().Be(new JobStatusSummary(2, 0, 1, 0));
         }
 
         /// <summary>
@@ -441,6 +452,36 @@ namespace HotshotLogistics.Tests.Jobs
 
             _cleanup.TrackJob(job.Id);
             await _jobRepository.CreateJobAsync(job);
+        }
+
+        private sealed class IsolatedJobRepository(ISqlConnectionFactory connectionFactory) : JobRepository(connectionFactory)
+        {
+            protected override string GetTableName() => "#Jobs";
+        }
+
+        private sealed class SummaryTestConnectionFactory : ISqlConnectionFactory
+        {
+            public async Task<SqlConnection> OpenConnectionAsync(CancellationToken cancellationToken = default)
+            {
+                SqlConnection connection = new(TestDatabaseHelper.GetConnectionString());
+                try
+                {
+                    await connection.OpenAsync(cancellationToken);
+                    await using SqlCommand create = new("CREATE TABLE #Jobs (Status int NOT NULL)", connection);
+                    await create.ExecuteNonQueryAsync(cancellationToken);
+                    await using SqlCommand command =
+                        new("INSERT INTO #Jobs (Status) VALUES (@Pending), (@Pending), (@EnRoute)", connection);
+                    command.Parameters.AddWithValue("@Pending", (int)JobStatus.Pending);
+                    command.Parameters.AddWithValue("@EnRoute", (int)JobStatus.EnRoute);
+                    await command.ExecuteNonQueryAsync(cancellationToken);
+                    return connection;
+                }
+                catch
+                {
+                    await connection.DisposeAsync();
+                    throw;
+                }
+            }
         }
     }
 }

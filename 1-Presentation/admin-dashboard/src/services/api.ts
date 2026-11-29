@@ -1,8 +1,17 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
 import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { z } from 'zod';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
+
+const jobCount = z.int().nonnegative();
+export const jobStatusSummarySchema = z.strictObject({
+  pending: jobCount,
+  assigned: jobCount,
+  enRoute: jobCount,
+  received: jobCount,
+});
 
 /**
  * Response-shape checks at the service boundary: a response that fails one is an error the
@@ -215,6 +224,11 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusSummary(signal: AbortSignal) {
+    const data = await this.request<unknown>('/job/status/summary', { signal, cache: 'no-store' });
+    return jobStatusSummarySchema.parse(data);
   }
 
   async getJobById(id: string): Promise<Job> {

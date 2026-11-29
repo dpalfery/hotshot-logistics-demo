@@ -18,6 +18,7 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_summaryBroadcastGate = new(1);
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -129,6 +130,12 @@ namespace HotshotLogistics.Application.Services
         }
 
         /// <inheritdoc />
+        public Task<JobStatusSummary> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            return _jobRepository.GetJobStatusSummaryAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
         public Task<PagedResult<Job>> GetJobsAsync(
             JobFilterDto? filter = null,
             PaginationParameters? pagination = null,
@@ -195,6 +202,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastSummaryAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -710,6 +718,27 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastSummaryAsync();
+        }
+
+        private async Task BroadcastSummaryAsync()
+        {
+            // Keep overlapping writes from publishing their snapshots in reverse order.
+            await s_summaryBroadcastGate.WaitAsync();
+            try
+            {
+                JobStatusSummary summary = await GetJobStatusSummaryAsync();
+                await _realtimeService.BroadcastJobStatusSummaryUpdate(summary);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast the job status summary after saving a job change");
+            }
+            finally
+            {
+                s_summaryBroadcastGate.Release();
             }
         }
 

@@ -12,6 +12,7 @@ interface MockSocket {
 export interface SignalRMock {
   /** Number of sockets that completed the SignalR handshake and have not closed. */
   openConnections(): number;
+  dropConnections(): Promise<void>;
   /** The Authorization header of every negotiate request, in order; undefined when the request had none. */
   negotiateAuthorizations(): (string | undefined)[];
   /** The URL of every WebSocket the client opened, in order. */
@@ -64,6 +65,16 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
       if (!socket.handshakeDone && typeof message === 'string' && message.includes('"protocol"')) {
         socket.handshakeDone = true;
         route.send(`{}${RECORD_SEPARATOR}`);
+        return;
+      }
+
+      if (typeof message === 'string') {
+        for (const frame of message.split(RECORD_SEPARATOR).filter(Boolean)) {
+          const invocation = JSON.parse(frame);
+          if (invocation.type === 1 && invocation.target === 'JoinDashboardUpdates') {
+            route.send(JSON.stringify({ type: 3, invocationId: invocation.invocationId }) + RECORD_SEPARATOR);
+          }
+        }
       }
     });
     route.onClose(() => {
@@ -75,6 +86,12 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
 
   return {
     openConnections: () => open().length,
+    async dropConnections() {
+      await Promise.all(open().map(async socket => {
+        socket.closed = true;
+        await socket.route.close({ code: 1011, reason: 'Connection lost' });
+      }));
+    },
     negotiateAuthorizations: () => [...negotiateAuthorizations],
     socketUrls: () => sockets.map(socket => socket.route.url()),
     invoke(target, ...args) {

@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-29
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,18 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status summary
+
+`JobController` serves `GET /api/job/status/summary` to authenticated callers with the `Admin`, `Manager`, or
+`Driver` role. A successful response is `200 OK` with `application/json` and exactly four camelCase properties:
+`pending`, `assigned`, `enRoute`, and `received`. Each is a nonnegative integer, including `0` when no jobs match.
+The response contains no job records. Trailing valid JSON whitespace keeps the uncompressed body size fixed
+regardless of job volume or the number of digits in the counts.
+
+The four counts come from one consistent read of persisted jobs, not separate reads or cached counters.
+SQL Server computes them with `COUNT_BIG` in one statement that scans `Jobs` once with `HOLDLOCK` for
+serializable read semantics.
 
 ## Data models
 
@@ -128,3 +140,15 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+### Job status summary updates
+
+`JobStatusSummaryUpdated` sends a full snapshot with the same four numeric fields as the
+[HTTP job status summary](#job-status-summary). The job service publishes it to the existing `admins` group
+after a job creation, status update, driver assignment, or deletion is committed. A failed summary broadcast
+is logged and does not undo or fail the saved write. This event is separate from, and does not replace,
+`JobStatusUpdated`.
+
+`JoinDashboardUpdates` requires `ManagerOrAdmin`. A successful call acknowledges membership in the same
+`admins` group that the hub uses on connect, so the dashboard can confirm its subscription before reading
+the HTTP snapshot. The `Driver` role alone grants access to the HTTP snapshot, not to this group.

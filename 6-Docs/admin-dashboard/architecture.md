@@ -6,7 +6,7 @@ status: current
 component: admin-dashboard
 source-root: 1-Presentation/admin-dashboard
 owner: unassigned
-last-reviewed: 2026-11-19
+last-reviewed: 2026-11-29
 code-refs:
   - JobsManagement
 ---
@@ -31,6 +31,22 @@ flowchart LR
 ```
 
 TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR connects to the API `/realtime` hub for live updates: `useRealtimeSubscription` (`src/lib`) opens the connection while a view is mounted and registers its handlers, and the event names live in `src/services/signalr-events.ts`. The hub refuses anonymous clients, so the client sends the same token as the API calls (`accessTokenFactory`). The server sends `JobStatusUpdated` to the `admins` group, which the hub adds managers and admins to when they connect; the overview refetches its job queries on it, and says so when the connection cannot be opened.
+
+### Overview job status cards
+
+The overview shows four cards—Pending, Assigned, EnRoute, and Received—between the headline metrics and
+Recent Jobs. The cards reuse the headline card styling, display zero as data, and share a summary request
+whose loading and error states are independent of the headline metrics and Recent Jobs.
+
+On load, the overview registers its `JobStatusSummaryUpdated` handler and waits for the
+[`JoinDashboardUpdates` acknowledgement](../api/architecture.md#job-status-summary-updates) from the
+`ManagerOrAdmin`-protected hub method before reading `GET /api/job/status/summary`. If live updates cannot
+start or the join fails, the overview still attempts the HTTP read.
+
+While connected, each valid push replaces all four counts without another GET. After a SignalR reconnect,
+the overview repeats the join and HTTP read to recover any missed changes. It does not poll or reread the
+summary on window focus, browser network reconnect alone, or `JobStatusUpdated`. The existing per-job event
+continues to refresh the other job queries independently.
 
 ## Components and interfaces
 

@@ -2,6 +2,7 @@
 // Copyright (c) PlaceholderCompany. All rights reserved.
 // </copyright>
 
+using System.Text.Json;
 using FluentValidation;
 using FluentValidation.Results;
 using HotshotLogistics.Api.Models;
@@ -25,6 +26,10 @@ namespace HotshotLogistics.Api.Controllers
     [Route("api/[controller]")]
     public sealed class JobController : ApiControllerBase
     {
+        private static readonly int s_summaryJsonLength = JsonSerializer.Serialize(
+            new JobStatusSummary(long.MaxValue, long.MaxValue, long.MaxValue, long.MaxValue),
+            JsonSerializerOptions.Web).Length;
+
         private readonly IJobRepository _jobRepository;
         private readonly IJobService _jobService;
         private readonly IValidator<Job> _jobValidator;
@@ -47,6 +52,20 @@ namespace HotshotLogistics.Api.Controllers
             _jobRepository = jobRepository ?? throw new ArgumentNullException(nameof(jobRepository));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _jobValidator = jobValidator ?? throw new ArgumentNullException(nameof(jobValidator));
+        }
+
+        /// <summary>Gets the current counts for Pending, Assigned, EnRoute and Received jobs.</summary>
+        [HttpGet("status/summary")]
+        [Authorize(Roles = $"{AuthorizationPolicies.Admin},{AuthorizationPolicies.Manager},{AuthorizationPolicies.Driver}")]
+        [Produces("application/json")]
+        [ProducesResponseType(typeof(JobStatusSummary), StatusCodes.Status200OK)]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> GetJobStatusSummary(CancellationToken cancellationToken)
+        {
+            JobStatusSummary summary = await _jobService.GetJobStatusSummaryAsync(cancellationToken);
+            string json = JsonSerializer.Serialize(summary, JsonSerializerOptions.Web);
+            // Trailing JSON whitespace keeps the body size independent of the counts' decimal widths.
+            return Content(json.PadRight(s_summaryJsonLength), "application/json");
         }
 
         /// <summary>

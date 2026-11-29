@@ -3,7 +3,9 @@ import { LocationUpdate, NotificationMessage } from '@/types';
 import { apiService } from './api';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  JOB_STATUS_SUMMARY_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
+  JOIN_DASHBOARD_UPDATES_METHOD,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
 } from './signalr-events';
@@ -22,6 +24,7 @@ function resolveSignalRUrl(): string {
 export class SignalRService {
   private connection: HubConnection | null = null;
   private isConnected = false;
+  private readonly reconnectHandlers = new Set<() => void>();
 
   async connect(): Promise<void> {
     if (this.connection) {
@@ -32,10 +35,18 @@ export class SignalRService {
       // The hub refuses anonymous connections. The client sends this token as the Authorization header on
       // negotiate and as the access_token query value on the WebSocket, which cannot set headers.
       .withUrl(SIGNALR_URL, { accessTokenFactory: async () => (await apiService.getAuthToken()) ?? '' })
-      .withAutomaticReconnect()
+      .withAutomaticReconnect({
+        nextRetryDelayInMilliseconds: ({ previousRetryCount }) =>
+          Math.min(1_000 * 2 ** previousRetryCount, 30_000),
+      })
       .configureLogging(LogLevel.Information)
       .build();
     this.connection = connection;
+    connection.onreconnected(() => {
+      if (this.connection === connection) {
+        this.reconnectHandlers.forEach(handler => handler());
+      }
+    });
 
     try {
       await connection.start();
@@ -90,6 +101,22 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  onJobStatusSummaryUpdated(callback: (summary: unknown) => void): () => void {
+    const connection = this.connection;
+    connection?.on(JOB_STATUS_SUMMARY_UPDATED_EVENT, callback);
+    return () => connection?.off(JOB_STATUS_SUMMARY_UPDATED_EVENT, callback);
+  }
+
+  onReconnected(callback: () => void): () => void {
+    this.reconnectHandlers.add(callback);
+    return () => { this.reconnectHandlers.delete(callback); };
+  }
+
+  async joinDashboardUpdates(): Promise<void> {
+    if (!this.connection) throw new Error('The SignalR connection is not available');
+    await this.connection.invoke(JOIN_DASHBOARD_UPDATES_METHOD);
   }
 
   // Notifications
