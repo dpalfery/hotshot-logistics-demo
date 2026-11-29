@@ -67,9 +67,9 @@ delayed read or push from replacing newer data.
 
 ## Error handling
 
-`apiService` validates the shape of the jobs, drivers and overdue-invoices responses (a job with a status the server does not define fails it); a response that fails is an error. Each view shows distinct loading, error, empty and data states, and each overview statistic and the Recent Jobs list wait only for their own request (Active Jobs is a server-side count, `GET /api/job?isActive=true&pageSize=1`, separate from the first page of jobs). Query and mutation errors surface in the feature components. Auth failures redirect through the MSAL / protected-route wrappers.
+`apiService` validates the shape of the jobs, drivers and overdue-invoices responses. In a jobs page, items with unknown statuses are omitted while known-status items remain; a non-empty source page where every item is omitted is an error. Other malformed response shapes also produce an error. Each view shows distinct loading, error, empty and data states, and each overview statistic and the Recent Jobs list wait only for their own request (Active Jobs is a server-side count, `GET /api/job?isActive=true&pageSize=1`, separate from the first page of jobs). Query and mutation errors surface in the feature components. Auth failures redirect through the MSAL / protected-route wrappers.
 
-For job status counts, the dashboard attaches its handler, waits for the shared SignalR connection to be ready, and
+For job status counts, the dashboard waits for the shared SignalR connection to be ready, attaches its handler, and
 then invokes `GetJobStatusCounts` once. A successful `JobStatusCountsUpdated` push applies the snapshot without an
 HTTP refetch. If the initial transport cannot start, it uses the counts HTTP endpoint as a one-time fallback; after a
 lost live connection, successful recovery performs a new hub read. Stale callbacks from an older connection
@@ -80,6 +80,6 @@ generation are ignored. Exhausted recovery or invalid data is an error, never in
 Playwright specs under `tests/` cover auth, dashboard overview, jobs, drivers, tracking, and billing. Run `npm test` from the dashboard source root. Tests mock the API per test; live updates are tested by mocking the SignalR negotiate request and WebSocket (`tests/utils/signalr-mock.ts`), so the app runs its real client. A test pushes `JobStatusUpdated` and checks the overview refetches, and another checks the connection carries the token. Delivery from the server is covered by the API tests. The tracking view's `LocationUpdate` and `Notification` events do not yet match the hub ([tracking live events](../todo/tracking-live-events-contract.md)).
 
 The overview suite verifies the four-card presentation, genuine zero values, independent failure and loading
-states, two subscribers receiving the same pushed snapshot, no per-push refetch, reconnect resynchronization, stale
-callback rejection, and shared readiness. This is mocked-wire-to-browser verification. SQL-to-wire behavior is
+states, two open dashboards receiving the same pushed snapshot and resynchronizing after reconnect, no per-push
+refetch, stale callback rejection, and shared readiness. This is mocked-wire-to-browser verification. SQL-to-wire behavior is
 verified independently by API and repository tests; the browser suite is not a single live browser-to-database run.

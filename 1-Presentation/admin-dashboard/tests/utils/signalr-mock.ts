@@ -37,6 +37,15 @@ export interface SignalRMock {
   invoke(target: string, ...args: unknown[]): void;
 }
 
+/** Sends one server event to every supplied mock connection, as a hub broadcast would. */
+export function broadcastSignalR(
+  mocks: SignalRMock[],
+  target: string,
+  ...args: unknown[]
+): void {
+  mocks.forEach(mock => mock.invoke(target, ...args));
+}
+
 /**
  * Replaces the SignalR server at the network level: the negotiate request and the WebSocket are
  * answered by the test, so the app runs its real SignalR client unchanged. Call it before the page

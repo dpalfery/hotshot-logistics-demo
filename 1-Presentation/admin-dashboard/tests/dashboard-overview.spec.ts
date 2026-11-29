@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mockSignalR } from './utils/signalr-mock';
+import { broadcastSignalR, mockSignalR } from './utils/signalr-mock';
 
 // Window extensions used by the auth test-mode mocks
 declare global {
@@ -743,6 +743,65 @@ test.describe('Dashboard Overview', () => {
       await expect(group.getByTestId('metric-status-enRoute')).toHaveText('4');
       await expect(group.getByTestId('metric-status-received')).toHaveText('3');
       expect(signalR.jobStatusReads()).toBe(2);
+    });
+
+    test('updates two open dashboards and resynchronizes both after recovery', async ({ page, context }) => {
+      const firstSignalR = await mockSignalR(page);
+      const secondPage = await context.newPage();
+      await secondPage.addInitScript(() => {
+        window.__BYPASS_AUTH__ = true;
+      });
+      await secondPage.addInitScript(() => {
+        const mockMsalInstance = {
+          getActiveAccount: () => ({ username: 'test@example.com' }),
+          getAllAccounts: () => [{ username: 'test@example.com' }],
+          setActiveAccount: () => {},
+          addEventCallback: () => {},
+          acquireTokenSilent: async () => ({ accessToken: 'test-token' }),
+          acquireTokenPopup: async () => ({ accessToken: 'test-token' }),
+        };
+        window.msalInstance = mockMsalInstance;
+        window.useMsal = () => ({ instance: mockMsalInstance, inProgress: 'none', accounts: [] });
+        window.useIsAuthenticated = () => true;
+        window.useMsalAuthentication = () => ({});
+      });
+      const secondSignalR = await mockSignalR(secondPage);
+      await page.goto('/');
+      await secondPage.goto('/');
+
+      await expect.poll(() => firstSignalR.jobStatusReads()).toBe(1);
+      await expect.poll(() => secondSignalR.jobStatusReads()).toBe(1);
+      firstSignalR.completeJobStatusRead({
+        counts: { pending: 1, assigned: 1, enRoute: 1, received: 1 },
+        revision: 1
+      });
+      secondSignalR.completeJobStatusRead({
+        counts: { pending: 1, assigned: 1, enRoute: 1, received: 1 },
+        revision: 1
+      });
+
+      broadcastSignalR(
+        [firstSignalR, secondSignalR],
+        'JobStatusCountsUpdated',
+        { counts: { pending: 9, assigned: 8, enRoute: 7, received: 6 }, revision: 2 }
+      );
+      for (const dashboard of [page, secondPage]) {
+        await expect(dashboard.getByTestId('metric-status-pending')).toHaveText('9');
+      }
+
+      firstSignalR.forceRecovery();
+      secondSignalR.forceRecovery();
+      await expect.poll(() => firstSignalR.jobStatusReads(), { timeout: 15000 }).toBe(2);
+      await expect.poll(() => secondSignalR.jobStatusReads(), { timeout: 15000 }).toBe(2);
+      const recovered = {
+        counts: { pending: 5, assigned: 4, enRoute: 3, received: 2 },
+        revision: 1
+      };
+      firstSignalR.completeJobStatusRead(recovered);
+      secondSignalR.completeJobStatusRead(recovered);
+      for (const dashboard of [page, secondPage]) {
+        await expect(dashboard.getByTestId('metric-status-pending')).toHaveText('5');
+      }
     });
 
     test('should refresh the statistics and recent jobs when the server pushes a job status update', async ({ page }) => {
