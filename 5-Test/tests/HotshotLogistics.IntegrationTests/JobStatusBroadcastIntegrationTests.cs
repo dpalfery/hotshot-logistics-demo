@@ -13,13 +13,15 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HotshotLogistics.IntegrationTests
 {
     /// <summary>
-    ///     Every API call that changes a job's status sends <c>JobStatusUpdated</c> to the admin dashboard group
-    ///     once, through the real controller, service and database. Only the final SignalR send is faked.
+    ///     Every API call that changes a job's status sends <c>JobStatusUpdated</c> and then the stored
+    ///     <c>JobStatusCountsUpdated</c> to the admin dashboard group once each, through the real controller,
+    ///     service and database. Only the final SignalR send is faked.
     /// </summary>
     [Collection(DatabaseCollection.Name)]
     public class JobStatusBroadcastIntegrationTests : IntegrationTestBase
     {
         private const string s_jobStatusUpdated = "JobStatusUpdated";
+        private const string s_jobStatusCountsUpdated = "JobStatusCountsUpdated";
 
         private readonly HttpClient _client;
         private readonly RecordingSignalRClient _signalR = new();
@@ -103,9 +105,22 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
-            Assert.Equal(s_jobStatusUpdated, send.Method);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(new object[] { jobId, status }, send.Args);
+
+            GroupSend countsSend = Assert.Single(_signalR.GroupSends, g => g.Method == s_jobStatusCountsUpdated);
+            Assert.Equal(RealtimeGroups.Admins, countsSend.Group);
+            JobStatusCounts counts = Assert.IsType<JobStatusCounts>(Assert.Single(countsSend.Args));
+            Assert.Equal(counts.Total, counts.Pending + counts.Assigned + counts.EnRoute + counts.Received);
+            int countOfNewStatus = status switch
+            {
+                JobStatus.Pending => counts.Pending,
+                JobStatus.Assigned => counts.Assigned,
+                JobStatus.EnRoute => counts.EnRoute,
+                _ => counts.Received
+            };
+            Assert.True(countOfNewStatus >= 1, "the changed job is counted under its new status");
         }
 
         private async Task<int> CreateDriverAsync()

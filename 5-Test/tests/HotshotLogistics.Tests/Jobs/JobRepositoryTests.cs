@@ -285,6 +285,55 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         /// <summary>
+        ///     The status counts are the stored rows: a status with no jobs is zero and the counts add up to the total.
+        /// </summary>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [DatabaseFact]
+        public async Task GetJobStatusCountsAsync_ReturnsTheStoredCountPerStatusIncludingZero()
+        {
+            // Arrange: two pending, one assigned, one en route, none received
+            await CreateTestJobsAsync();
+            await CreateOverdueTestJobAsync();
+
+            // Act
+            JobStatusCounts counts =
+                await _jobRepository.GetJobStatusCountsAsync(new JobFilterDto { CustomerId = _customerId });
+
+            // Assert
+            counts.Should().Be(new JobStatusCounts { Pending = 2, Assigned = 1, EnRoute = 1, Received = 0, Total = 4 });
+            (counts.Pending + counts.Assigned + counts.EnRoute + counts.Received).Should().Be(counts.Total);
+        }
+
+        /// <summary>
+        ///     With no matching jobs every count is zero rather than missing.
+        /// </summary>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [DatabaseFact]
+        public async Task GetJobStatusCountsAsync_WithNoJobs_ReturnsZeroForEveryStatus()
+        {
+            JobStatusCounts counts =
+                await _jobRepository.GetJobStatusCountsAsync(new JobFilterDto { CustomerId = _customerId });
+
+            counts.Should().Be(new JobStatusCounts());
+        }
+
+        /// <summary>
+        ///     Without a filter the counts cover every stored job and still add up to the total.
+        /// </summary>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [DatabaseFact]
+        public async Task GetJobStatusCountsAsync_WithoutAFilter_CountsEveryJobAndAddsUpToTheTotal()
+        {
+            await CreateTestJobsAsync();
+
+            JobStatusCounts counts = await _jobRepository.GetJobStatusCountsAsync();
+
+            counts.Pending.Should().BeGreaterThanOrEqualTo(2);
+            counts.Assigned.Should().BeGreaterThanOrEqualTo(1);
+            (counts.Pending + counts.Assigned + counts.EnRoute + counts.Received).Should().Be(counts.Total);
+        }
+
+        /// <summary>
         ///     Tests that filtering by multiple statuses works correctly.
         /// </summary>
         /// <returns>A task representing the asynchronous operation.</returns>

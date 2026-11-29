@@ -149,6 +149,26 @@ namespace HotshotLogistics.Api.Controllers
         }
 
         /// <summary>
+        ///     Gets the number of jobs in each status, read by one query so the four counts describe one moment and
+        ///     add up to <c>total</c>. The response holds counts only, never job records, so its size does not grow
+        ///     with the number of jobs.
+        /// </summary>
+        /// <param name="customerId">Optional customer ID; when given, only that customer's jobs are counted.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The count per status and the total.</returns>
+        [HttpGet("status-counts")]
+        [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
+        [ProducesResponseType(typeof(JobStatusCounts), StatusCodes.Status200OK)]
+        public async Task<ActionResult<JobStatusCounts>> GetJobStatusCounts(
+            [FromQuery] string? customerId = null,
+            CancellationToken cancellationToken = default)
+        {
+            JobFilterDto? filter = customerId is null ? null : new JobFilterDto { CustomerId = customerId };
+            JobStatusCounts counts = await _jobRepository.GetJobStatusCountsAsync(filter, cancellationToken);
+            return Ok(counts);
+        }
+
+        /// <summary>
         ///     Gets a job by ID.
         /// </summary>
         /// <param name="id">The job ID.</param>

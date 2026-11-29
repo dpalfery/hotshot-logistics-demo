@@ -248,6 +248,48 @@ namespace HotshotLogistics.Data.Repositories
             return (int)await command.ExecuteScalarAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task<JobStatusCounts> GetJobStatusCountsAsync(JobFilterDto? filter = null,
+            CancellationToken cancellationToken = default)
+        {
+            (string whereClause, IReadOnlyList<SqlParameter> parameters) = BuildWhereClause(filter);
+
+            // One aggregate over one scan: the per-status counts and the total come from the same rows
+            string query = $@"
+                SELECT
+                    COUNT(*) AS Total,
+                    COUNT(CASE WHEN Status = @CountPendingStatus THEN 1 END) AS Pending,
+                    COUNT(CASE WHEN Status = @CountAssignedStatus THEN 1 END) AS Assigned,
+                    COUNT(CASE WHEN Status = @CountEnRouteStatus THEN 1 END) AS EnRoute,
+                    COUNT(CASE WHEN Status = @CountReceivedStatus THEN 1 END) AS Received
+                FROM {GetTableName()}{whereClause}";
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+
+            await using SqlCommand command = new(query, connection);
+            AddParametersToCommand(command, parameters);
+            command.Parameters.Add(new SqlParameter("@CountPendingStatus", SqlDbType.Int)
+            { Value = (int)JobStatus.Pending });
+            command.Parameters.Add(new SqlParameter("@CountAssignedStatus", SqlDbType.Int)
+            { Value = (int)JobStatus.Assigned });
+            command.Parameters.Add(new SqlParameter("@CountEnRouteStatus", SqlDbType.Int)
+            { Value = (int)JobStatus.EnRoute });
+            command.Parameters.Add(new SqlParameter("@CountReceivedStatus", SqlDbType.Int)
+            { Value = (int)JobStatus.Received });
+
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+            await reader.ReadAsync(cancellationToken);
+
+            return new JobStatusCounts
+            {
+                Pending = reader.GetInt32(reader.GetOrdinal(nameof(JobStatusCounts.Pending))),
+                Assigned = reader.GetInt32(reader.GetOrdinal(nameof(JobStatusCounts.Assigned))),
+                EnRoute = reader.GetInt32(reader.GetOrdinal(nameof(JobStatusCounts.EnRoute))),
+                Received = reader.GetInt32(reader.GetOrdinal(nameof(JobStatusCounts.Received))),
+                Total = reader.GetInt32(reader.GetOrdinal(nameof(JobStatusCounts.Total)))
+            };
+        }
+
         public async Task<IEnumerable<Job>> GetByDriverIdAsync(int driverId,
             CancellationToken cancellationToken = default)
         {

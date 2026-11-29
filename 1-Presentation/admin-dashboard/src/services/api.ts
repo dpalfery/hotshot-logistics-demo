@@ -1,6 +1,6 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
-import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets, JobStatusCounts } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
 
@@ -71,6 +71,28 @@ function parseJobsPage(data: unknown): PagedResult<Job> {
   }
 
   return { ...data, items } as unknown as PagedResult<Job>;
+}
+
+const JOB_STATUS_COUNT_KEYS = ['pending', 'assigned', 'enRoute', 'received', 'total'] as const;
+
+/**
+ * Checks the per-status job counts the API returns and the hub pushes. Every count must be a
+ * non-negative integer: a missing count is the error state, never a zero the view would show as real.
+ */
+export function parseJobStatusCounts(data: unknown, source = '/job/status-counts'): JobStatusCounts {
+  if (
+    !isRecord(data) ||
+    !JOB_STATUS_COUNT_KEYS.every(key => Number.isInteger(data[key]) && (data[key] as number) >= 0)
+  ) {
+    throw unexpectedResponse(source);
+  }
+  return {
+    pending: data.pending as number,
+    assigned: data.assigned as number,
+    enRoute: data.enRoute as number,
+    received: data.received as number,
+    total: data.total as number,
+  };
 }
 
 function parseDrivers(data: unknown): Driver[] {
@@ -215,6 +237,11 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  /** The number of jobs in each status, read by the server in one query. */
+  async getJobStatusCounts(): Promise<JobStatusCounts> {
+    return parseJobStatusCounts(await this.request<unknown>('/job/status-counts'));
   }
 
   async getJobById(id: string): Promise<Job> {

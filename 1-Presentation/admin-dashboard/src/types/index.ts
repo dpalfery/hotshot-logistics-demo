@@ -170,6 +170,16 @@ export interface Customer {
 }
 
 // API response types
+
+/** The number of jobs in each status, read at one moment, so the four counts add up to `total`. */
+export interface JobStatusCounts {
+  pending: number;
+  assigned: number;
+  enRoute: number;
+  received: number;
+  total: number;
+}
+
 export interface PagedResult<T> {
   items: T[];
   totalCount: number;
