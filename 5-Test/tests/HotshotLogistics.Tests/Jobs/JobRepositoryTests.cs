@@ -311,6 +311,65 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         /// <summary>
+        ///     Verifies status counts reflect newly persisted jobs in their stored buckets.
+        /// </summary>
+        [DatabaseFact]
+        public async Task GetStatusCountsAsync_ReadsStoredBucketsWithoutMaterializingJobs()
+        {
+            JobStatusCountsDto baseline = await _jobRepository.GetStatusCountsAsync();
+            List<Job> jobs = await CreateStatusCountJobsAsync();
+
+            foreach (Job job in jobs)
+            {
+                Job? persisted = await _jobRepository.GetJobByIdAsync(job.Id);
+                persisted.Should().NotBeNull();
+                persisted!.Status.Should().Be(job.Status);
+            }
+
+            JobStatusCountsDto after = await _jobRepository.GetStatusCountsAsync();
+
+            after.Pending.Should().BeGreaterThanOrEqualTo(baseline.Pending + 2);
+            after.Assigned.Should().BeGreaterThanOrEqualTo(baseline.Assigned + 1);
+            after.EnRoute.Should().BeGreaterThanOrEqualTo(baseline.EnRoute + 1);
+            after.Received.Should().BeGreaterThanOrEqualTo(baseline.Received);
+        }
+
+        /// <summary>
+        ///     Verifies absent grouped rows project to zero buckets.
+        /// </summary>
+        [Fact]
+        public void ProjectStatusCounts_MissingBucketsAreZero()
+        {
+            JobStatusCountsDto counts = JobRepository.ProjectStatusCounts(
+                [(Status: (int)JobStatus.Pending, Count: 7L), (Status: (int)JobStatus.Received, Count: 3L)]);
+
+            counts.Should().BeEquivalentTo(new JobStatusCountsDto(7, 0, 0, 3));
+        }
+
+        /// <summary>
+        ///     Verifies an empty grouped result projects all buckets to zero.
+        /// </summary>
+        [Fact]
+        public void ProjectStatusCounts_NoBucketsAreAllZero()
+        {
+            JobStatusCountsDto counts = JobRepository.ProjectStatusCounts([]);
+
+            counts.Should().BeEquivalentTo(new JobStatusCountsDto(0, 0, 0, 0));
+        }
+
+        /// <summary>
+        ///     Verifies an unknown persisted status fails rather than returning partial counts.
+        /// </summary>
+        [Fact]
+        public void ProjectStatusCounts_UnknownStatusFailsClosed()
+        {
+            Action project = () => JobRepository.ProjectStatusCounts(
+                [(Status: 999, Count: 1L)]);
+
+            project.Should().Throw<InvalidOperationException>();
+        }
+
+        /// <summary>
         ///     Tests that filtering by amount range works correctly.
         /// </summary>
         /// <returns>A task representing the asynchronous operation.</returns>
@@ -441,6 +500,43 @@ namespace HotshotLogistics.Tests.Jobs
 
             _cleanup.TrackJob(job.Id);
             await _jobRepository.CreateJobAsync(job);
+        }
+
+        private async Task<List<Job>> CreateStatusCountJobsAsync()
+        {
+            Job[] jobs =
+            [
+                CreateStatusCountJob(JobStatus.Pending),
+                CreateStatusCountJob(JobStatus.Pending),
+                CreateStatusCountJob(JobStatus.Assigned),
+                CreateStatusCountJob(JobStatus.EnRoute)
+            ];
+
+            foreach (Job job in jobs)
+            {
+                _cleanup.TrackJob(job.Id);
+                await _jobRepository.CreateJobAsync(job);
+            }
+
+            return [.. jobs];
+        }
+
+        private Job CreateStatusCountJob(JobStatus status)
+        {
+            return new Job
+            {
+                Id = Guid.NewGuid().ToString(),
+                CustomerId = _customerId,
+                Title = $"Status count {status} {_customerId}",
+                PickupLocation = new Location { Address = "123 Count St" },
+                DeliveryLocation = new Location { Address = "456 Aggregate Ave" },
+                Status = status,
+                Priority = JobPriority.Low,
+                EstimatedDeliveryTime = DateTime.UtcNow.AddHours(4),
+                ScheduledPickupTime = DateTime.UtcNow.AddHours(1),
+                CreatedAt = DateTime.UtcNow,
+                Pricing = new PricingDetails { TotalAmount = 10.00m }
+            };
         }
     }
 }

@@ -248,6 +248,44 @@ namespace HotshotLogistics.Data.Repositories
             return (int)await command.ExecuteScalarAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task<JobStatusCountsDto> GetStatusCountsAsync(CancellationToken cancellationToken = default)
+        {
+            const string query = """
+                SELECT Status, COUNT_BIG(*) AS StatusCount
+                FROM Jobs
+                GROUP BY Status
+                """;
+            List<(int Status, long Count)> rows = [];
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlTransaction transaction =
+                (SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+            try
+            {
+                await using (SqlCommand command = new(query, connection, transaction))
+                await using (SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken))
+                {
+                    while (await reader.ReadAsync(cancellationToken))
+                    {
+                        rows.Add((
+                            reader.GetInt32(reader.GetOrdinal("Status")),
+                            reader.GetInt64(reader.GetOrdinal("StatusCount"))));
+                    }
+                }
+
+                JobStatusCountsDto counts = ProjectStatusCounts(rows);
+                await transaction.CommitAsync(cancellationToken);
+                return counts;
+            }
+            catch
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                throw;
+            }
+        }
+
         public async Task<IEnumerable<Job>> GetByDriverIdAsync(int driverId,
             CancellationToken cancellationToken = default)
         {
@@ -310,6 +348,49 @@ namespace HotshotLogistics.Data.Repositories
                     ? string.Empty
                     : reader.GetString(reader.GetOrdinal("SpecialInstructions"))
             };
+        }
+
+        /// <summary>
+        ///     Projects grouped persisted statuses into the complete count contract.
+        /// </summary>
+        /// <param name="rows">The grouped status rows.</param>
+        /// <returns>The four status counts.</returns>
+        internal static JobStatusCountsDto ProjectStatusCounts(IEnumerable<(int Status, long Count)> rows)
+        {
+            ArgumentNullException.ThrowIfNull(rows);
+
+            long pending = 0;
+            long assigned = 0;
+            long enRoute = 0;
+            long received = 0;
+
+            foreach ((int status, long count) in rows)
+            {
+                if (count < 0)
+                {
+                    throw new InvalidOperationException($"Invalid negative job count for status {status}: {count}.");
+                }
+
+                switch ((JobStatus)status)
+                {
+                    case JobStatus.Pending:
+                        pending = checked(pending + count);
+                        break;
+                    case JobStatus.Assigned:
+                        assigned = checked(assigned + count);
+                        break;
+                    case JobStatus.EnRoute:
+                        enRoute = checked(enRoute + count);
+                        break;
+                    case JobStatus.Received:
+                        received = checked(received + count);
+                        break;
+                    default:
+                        throw new InvalidOperationException($"Unexpected persisted job status: {status}.");
+                }
+            }
+
+            return new JobStatusCountsDto(pending, assigned, enRoute, received);
         }
 
         /// <inheritdoc />
