@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mockSignalR } from './utils/signalr-mock';
+import { mockSignalR, realtimeNegotiate, type SignalRMock } from './utils/signalr-mock';
 
 // Window extensions used by the auth test-mode mocks
 declare global {
@@ -48,6 +48,9 @@ const firstPageOfJobs = [
 
 // What the mocked jobs endpoint answers; a test changes it to simulate the server's data changing
 let jobsState: { items: typeof firstPageOfJobs; totalCount: number; activeCount: number };
+const isSummaryUrl = (url: URL) => url.pathname === '/api/job/status-summary';
+const initialSummary = { pending: 1, assigned: 0, enRoute: 2, received: 0 };
+let signalR: SignalRMock;
 
 test.describe('Dashboard Overview', () => {
   test.beforeEach(async ({ page }) => {
@@ -95,6 +98,8 @@ test.describe('Dashboard Overview', () => {
           : { items: jobsState.items, totalCount: jobsState.totalCount })
       });
     });
+    await page.route(isSummaryUrl, route => route.fulfill({ json: initialSummary }));
+    signalR = await mockSignalR(page);
 
     // Mock drivers API with active drivers - matches apiService.getDrivers() endpoint
     await page.route('https://localhost:5001/api/drivers', async route => {
@@ -150,6 +155,7 @@ test.describe('Dashboard Overview', () => {
     });
 
     await page.goto('/');
+    await expect(page.getByTestId('status-count-pending')).toHaveText('1');
   });
 
   test.describe('Dashboard Statistics Cards', () => {
@@ -167,7 +173,7 @@ test.describe('Dashboard Overview', () => {
 
     test('should display stats cards with proper styling', async ({ page }) => {
       // Check for card containers
-      const statsCards = page.locator('[data-testid="stats-card"]');
+      const statsCards = page.getByTestId('stats-container').getByTestId('stats-card');
       await expect(statsCards).toHaveCount(4);
 
       // Check for proper card styling
@@ -191,7 +197,8 @@ test.describe('Dashboard Overview', () => {
       await page.reload();
 
       // Only Total Jobs waits for the first page of jobs: Active Jobs has its own request, and the drivers and invoices cards show their data
-      await expect(page.locator('[data-testid="loading-spinner"]')).toHaveCount(1);
+      const headlineCards = page.getByTestId('stats-container');
+      await expect(headlineCards.getByTestId('loading-spinner')).toHaveCount(1);
       await expect(page.locator('[data-testid="metric-active-jobs"]')).toHaveText('3');
       await expect(page.locator('[data-testid="metric-active-drivers"]')).toHaveText('2');
       await expect(page.locator('[data-testid="metric-overdue-invoices"]')).toHaveText('2');
@@ -199,7 +206,7 @@ test.describe('Dashboard Overview', () => {
 
       releaseJobs();
       await expect(page.locator('[data-testid="metric-total-jobs"]')).toHaveText('7');
-      await expect(page.locator('[data-testid="loading-spinner"]')).toHaveCount(0);
+      await expect(headlineCards.getByTestId('loading-spinner')).toHaveCount(0);
     });
 
     test('should count Active Jobs from every job, not the first page', async ({ page }) => {
@@ -251,6 +258,98 @@ test.describe('Dashboard Overview', () => {
       // Everything else loaded from its own request
       await expect(page.locator('[data-testid="metric-total-jobs"]')).toHaveText('3');
       await expect(page.getByTestId('recent-jobs').getByText('Job 1')).toBeVisible();
+    });
+  });
+
+  test.describe('Job status summary', () => {
+    test('shows all four counts, including zero, between headline metrics and recent jobs', async ({ page }) => {
+      const summary = page.getByRole('region', { name: 'Jobs by Status' });
+      const cards = summary.getByTestId('stats-card');
+      await expect(cards).toHaveCount(4);
+      const expectedCards = [
+        ['Pending', 'pending', '#3B82F6', 'hourglass'],
+        ['Assigned', 'assigned', '#0EA5E9', 'clipboard-list'],
+        ['EnRoute', 'enRoute', '#0284C7', 'truck'],
+        ['Received', 'received', '#0369A1', 'inbox'],
+      ] as const;
+      for (const [index, [label, key, color, icon]] of expectedCards.entries()) {
+        const card = cards.nth(index);
+        await expect(card.getByText(label, { exact: true })).toBeVisible();
+        await expect(card.getByTestId(`status-count-${key}`)).toHaveText(String(initialSummary[key]));
+        const badgeIcon = card.locator(`svg.lucide-${icon}`);
+        await expect(badgeIcon).toBeVisible();
+        await expect(badgeIcon.locator('..')).toHaveClass(new RegExp(`bg-\\[${color}\\]`));
+      }
+
+      const headline = await page.getByTestId('stats-container').boundingBox();
+      const section = await summary.boundingBox();
+      const recent = await page.getByTestId('recent-jobs').boundingBox();
+      expect(section!.y).toBeGreaterThan(headline!.y + headline!.height);
+      expect(recent!.y).toBeGreaterThan(section!.y + section!.height);
+    });
+
+    test('keeps the rest of the overview usable while the summary loads and if it fails', async ({ page }) => {
+      let release!: () => void;
+      const hold = new Promise<void>(resolve => { release = resolve; });
+      await page.unroute(isSummaryUrl);
+      await page.route(isSummaryUrl, async route => {
+        await hold;
+        await route.fulfill({ status: 500, body: 'Summary unavailable' });
+      });
+      await page.reload();
+      const summary = page.getByRole('region', { name: 'Jobs by Status' });
+      await expect(summary).toHaveAttribute('aria-busy', 'true');
+      await expect(summary.getByTestId('loading-spinner')).toHaveCount(4);
+      await expect(page.getByTestId('metric-total-jobs')).toHaveText('3');
+      await expect(page.getByTestId('recent-jobs').getByText('Job 1')).toBeVisible();
+      release();
+      await expect(summary.getByRole('alert')).toHaveText('Error loading job status counts');
+      await expect(summary.getByTestId('status-count-pending')).toHaveCount(0);
+      await expect(page.getByTestId('metric-total-jobs')).toHaveText('3');
+      await expect(page.getByTestId('recent-jobs').getByText('Job 1')).toBeVisible();
+    });
+
+    test('applies pushes without fetching and reads the summary once after reconnect', async ({ page }) => {
+      let requests = 0;
+      let summary = initialSummary;
+      await page.unroute(isSummaryUrl);
+      await page.route(isSummaryUrl, route => {
+        requests++;
+        return route.fulfill({ json: summary });
+      });
+      await page.reload();
+      await expect(page.getByTestId('status-count-pending')).toHaveText('1');
+      expect(requests).toBe(1);
+
+      signalR.invoke('JobStatusUpdated', 'job-2', 1);
+      signalR.invoke('JobStatusSummaryUpdated', { pending: 0, assigned: 1, enRoute: 2, received: 0 });
+      await expect(page.getByTestId('status-count-pending')).toHaveText('0');
+      await expect(page.getByTestId('status-count-assigned')).toHaveText('1');
+      expect(requests).toBe(1);
+
+      summary = { pending: 0, assigned: 0, enRoute: 2, received: 1 };
+      signalR.dropConnection();
+      await expect(page.getByTestId('status-count-received')).toHaveText('1');
+      expect(requests).toBe(2);
+    });
+
+    test('a live snapshot supersedes an older HTTP read', async ({ page }) => {
+      let release!: () => void;
+      const hold = new Promise<void>(resolve => { release = resolve; });
+      await page.unroute(isSummaryUrl);
+      await page.route(isSummaryUrl, async route => {
+        await hold;
+        await route.fulfill({ json: initialSummary });
+      });
+      const started = page.waitForRequest(request => isSummaryUrl(new URL(request.url())));
+      await page.reload();
+      await started;
+      const cancelled = page.waitForEvent('requestfailed', request => request.url().endsWith('/api/job/status-summary'));
+      signalR.invoke('JobStatusSummaryUpdated', { pending: 0, assigned: 1, enRoute: 2, received: 0 });
+      await expect(page.getByTestId('status-count-assigned')).toHaveText('1');
+      release();
+      await cancelled;
+      await expect(page.getByTestId('status-count-assigned')).toHaveText('1');
     });
   });
 
@@ -518,8 +617,6 @@ test.describe('Dashboard Overview', () => {
 
   test.describe('Real-time Updates', () => {
     test('should refresh the statistics and recent jobs when the server pushes a job status update', async ({ page }) => {
-      const signalR = await mockSignalR(page);
-      await page.reload();
       await expect.poll(() => signalR.openConnections()).toBe(1);
       await expect(page.locator('[data-testid="metric-total-jobs"]')).toHaveText('3');
       await expect(page.locator('[data-testid="metric-active-jobs"]')).toHaveText('3');
@@ -545,13 +642,10 @@ test.describe('Dashboard Overview', () => {
       await expect(page.getByTestId('recent-jobs').getByText('Job 4')).toBeVisible();
     });
 
-    test('should authenticate the live connection, because the server refuses anonymous clients', async ({ page }) => {
-      const signalR = await mockSignalR(page);
-      await page.reload();
+    test('should authenticate the live connection, because the server refuses anonymous clients', async () => {
       await expect.poll(() => signalR.openConnections()).toBe(1);
 
-      // The negotiate request carries the token as a header; the WebSocket, which cannot set headers, in the query
-      // (the page connected before the reload as well, so check every attempt rather than a count)
+      // The negotiate request carries the token as a header; the WebSocket carries it in the query.
       const negotiated = signalR.negotiateAuthorizations();
       expect(negotiated.length).toBeGreaterThan(0);
       expect(new Set(negotiated)).toEqual(new Set(['Bearer test-token']));
@@ -561,17 +655,17 @@ test.describe('Dashboard Overview', () => {
     });
 
     test('should tell the user when live updates are unavailable', async ({ page }) => {
-      await page.route('**/realtime/negotiate**', route => route.fulfill({ status: 500 }));
+      await page.unroute(realtimeNegotiate);
+      await page.route(realtimeNegotiate, route => route.fulfill({ status: 500 }));
       await page.reload();
 
       await expect(page.getByRole('alert').filter({ hasText: 'Live updates are unavailable' })).toBeVisible();
       // The statistics still load from the API
       await expect(page.locator('[data-testid="metric-total-jobs"]')).toHaveText('3');
+      await expect(page.getByTestId('status-count-pending')).toHaveText('1');
     });
 
     test('should close the live connection when leaving the overview', async ({ page }) => {
-      const signalR = await mockSignalR(page);
-      await page.reload();
       await expect.poll(() => signalR.openConnections()).toBe(1);
 
       await page.click('nav a[href="/jobs"]:visible');

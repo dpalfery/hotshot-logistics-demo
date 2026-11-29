@@ -13,7 +13,10 @@ let activeSubscribers = 0;
  *
  * @returns true when the connection could not be opened, so the view can say live updates are off.
  */
-export function useRealtimeSubscription(subscribe: (service: SignalRService) => () => void): boolean {
+export function useRealtimeSubscription(
+  subscribe: (service: SignalRService) => () => void,
+  beforeConnect?: (service: SignalRService) => { dispose: () => void; onConnectionSettled: () => void },
+): boolean {
   const [connectionFailed, setConnectionFailed] = useState(false);
 
   useEffect(() => {
@@ -23,6 +26,7 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
     let unsubscribe: (() => void) | undefined;
 
     activeSubscribers += 1;
+    const earlySubscription = beforeConnect?.(signalRService);
 
     const connect = async () => {
       try {
@@ -41,14 +45,18 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
         if (cancelled) return;
         console.error('Failed to connect to SignalR:', error);
         setConnectionFailed(true);
+      } finally {
+        if (!cancelled) earlySubscription?.onConnectionSettled();
       }
     };
 
-    void connect();
+    // Let StrictMode discard its first effect before it starts a connection.
+    queueMicrotask(() => { if (!cancelled) void connect(); });
 
     return () => {
       cancelled = true;
       unsubscribe?.();
+      earlySubscription?.dispose();
       activeSubscribers -= 1;
       if (activeSubscribers > 0) return;
 
@@ -57,7 +65,7 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
         console.error('Failed to disconnect from SignalR:', error);
       });
     };
-  }, [subscribe]);
+  }, [subscribe, beforeConnect]);
 
   return connectionFailed;
 }
