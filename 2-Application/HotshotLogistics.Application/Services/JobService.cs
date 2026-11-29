@@ -9,6 +9,7 @@ using HotshotLogistics.Core.Exceptions;
 using HotshotLogistics.Domain.DTOs;
 using HotshotLogistics.Domain.Entities;
 using HotshotLogistics.Domain.ValueObjects;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 
 namespace HotshotLogistics.Application.Services
@@ -18,6 +19,7 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_countsPublishGate = new(1, 1);
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -111,6 +113,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(createdJob.Id, createdJob.Status);
+            await PublishStatusCountsAsync();
 
             _logger.LogInformation("Job created successfully with ID: {JobId}", createdJob.Id);
             return createdJob;
@@ -129,6 +132,12 @@ namespace HotshotLogistics.Application.Services
         }
 
         /// <inheritdoc />
+        public Task<JobStatusCounts> GetJobStatusCountsAsync(CancellationToken cancellationToken = default)
+        {
+            return _jobRepository.GetJobStatusCountsAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
         public Task<PagedResult<Job>> GetJobsAsync(
             JobFilterDto? filter = null,
             PaginationParameters? pagination = null,
@@ -144,6 +153,8 @@ namespace HotshotLogistics.Application.Services
         /// <inheritdoc />
         public async Task<Job?> UpdateJobAsync(string id, Job jobDetails, CancellationToken cancellationToken = default)
         {
+            ArgumentNullException.ThrowIfNull(jobDetails);
+            EnsureValidStatus(jobDetails.Status);
             _logger.LogInformation("Updating job with ID: {JobId}", id);
 
             Job? existingJob = await _jobRepository.GetJobByIdAsync(id, cancellationToken);
@@ -166,6 +177,11 @@ namespace HotshotLogistics.Application.Services
             if (updatedJob != null && updatedJob.Status != previousStatus)
             {
                 await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            }
+
+            if (updatedJob != null)
+            {
+                await PublishStatusCountsAsync();
             }
 
             _logger.LogInformation("Job updated successfully with ID: {JobId}", id);
@@ -195,6 +211,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await PublishStatusCountsAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -238,6 +255,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            await PublishStatusCountsAsync();
 
             // Send notification to driver
             try
@@ -262,6 +280,7 @@ namespace HotshotLogistics.Application.Services
         public async Task<Job> UpdateJobStatusAsync(string jobId, JobStatus status,
             CancellationToken cancellationToken = default)
         {
+            EnsureValidStatus(status);
             _logger.LogInformation("Updating job {JobId} status to {Status}", jobId, status);
 
             Job? job = await _jobRepository.GetJobByIdAsync(jobId, cancellationToken);
@@ -294,6 +313,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            await PublishStatusCountsAsync();
 
             // Send notifications for status changes
             try
@@ -710,6 +730,34 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+        }
+
+        private async Task PublishStatusCountsAsync()
+        {
+            // A committed write must be published even if the request has been canceled.
+            await s_countsPublishGate.WaitAsync(CancellationToken.None);
+            try
+            {
+                JobStatusCounts counts = await GetJobStatusCountsAsync(CancellationToken.None);
+                await _realtimeService.BroadcastJobStatusCountsAsync(counts);
+            }
+            catch (Exception ex) when (ex is SqlException or InvalidOperationException or IOException or TimeoutException
+                                       or System.Reflection.TargetInvocationException or OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Failed to publish the committed job status counts");
+            }
+            finally
+            {
+                s_countsPublishGate.Release();
+            }
+        }
+
+        private static void EnsureValidStatus(JobStatus status)
+        {
+            if (!Enum.IsDefined(status))
+            {
+                throw new ArgumentOutOfRangeException(nameof(status), status, "Unrecognized job status.");
             }
         }
 

@@ -1,5 +1,6 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
+import { JobStatusCounts, parseJobStatusCounts } from './job-status-counts';
 import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
@@ -99,6 +100,11 @@ function parseOverdueInvoices(data: unknown): PagedResult<Invoice> {
 }
 
 class ApiService {
+  async getJobStatusCounts(signal?: AbortSignal): Promise<JobStatusCounts> {
+    const data = await this.request<unknown>('/job/summary/status-counts', { signal, cache: 'no-store' });
+    return parseJobStatusCounts(data, 'http');
+  }
+
   private async request<T>(
     endpoint: string,
     options: RequestInit = {},

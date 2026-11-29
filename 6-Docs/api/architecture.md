@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-28
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,16 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status counts
+
+`GET /api/job/summary/status-counts` is a `ManagerOrAdmin` job API operation. It returns exactly four
+properties: `pending`, `assigned`, `enRoute`, and `received`. Each is a ten-digit decimal string
+with leading zeros (for example, `"0000000000"` means zero). The response contains no job records
+or pagination and its uncompressed JSON length does not grow with the number of jobs. The four
+counts sum to the total from the same SQL statement and consistent read of `Jobs`, the table used by
+the job list. Other clients can use the endpoint with existing global job-read authorization; the
+driver-only role does not grant that access. The response schema is also available in OpenAPI.
 
 ## Data models
 
@@ -128,3 +138,9 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+The server also sends `JobStatusCountsUpdated` to `admins` after committed job creates, deletes,
+assignments, and updates. Its single payload contains the same four counts as JSON integers, computed
+with the same repository query. The authorized `JoinJobStatusCounts` hub method confirms group
+membership before the overview reads its initial or reconnect snapshot. The legacy `JobStatusUpdated`
+event and its audiences are unchanged.

@@ -13,7 +13,10 @@ let activeSubscribers = 0;
  *
  * @returns true when the connection could not be opened, so the view can say live updates are off.
  */
-export function useRealtimeSubscription(subscribe: (service: SignalRService) => () => void): boolean {
+export function useRealtimeSubscription(
+  subscribe: (service: SignalRService) => () => void,
+  subscribeWhileConnecting?: (service: SignalRService) => () => void,
+): boolean {
   const [connectionFailed, setConnectionFailed] = useState(false);
 
   useEffect(() => {
@@ -21,12 +24,15 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
     // the cleanup has already cancelled must not register handlers or report a failure
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
+    let unsubscribeEarly: (() => void) | undefined;
 
     activeSubscribers += 1;
 
     const connect = async () => {
       try {
-        await signalRService.connect();
+        const connecting = signalRService.connect();
+        unsubscribeEarly = subscribeWhileConnecting?.(signalRService);
+        await connecting;
         if (cancelled) {
           if (activeSubscribers === 0) {
             void signalRService.disconnect().catch(error => {
@@ -49,6 +55,7 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
     return () => {
       cancelled = true;
       unsubscribe?.();
+      unsubscribeEarly?.();
       activeSubscribers -= 1;
       if (activeSubscribers > 0) return;
 
@@ -57,7 +64,7 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
         console.error('Failed to disconnect from SignalR:', error);
       });
     };
-  }, [subscribe]);
+  }, [subscribe, subscribeWhileConnecting]);
 
   return connectionFailed;
 }

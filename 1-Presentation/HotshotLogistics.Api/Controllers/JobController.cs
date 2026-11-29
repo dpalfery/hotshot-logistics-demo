@@ -49,6 +49,17 @@ namespace HotshotLogistics.Api.Controllers
             _jobValidator = jobValidator ?? throw new ArgumentNullException(nameof(jobValidator));
         }
 
+        /// <summary>Gets the counts of jobs in all four statuses from one stored snapshot.</summary>
+        [HttpGet("summary/status-counts")]
+        [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        [ProducesResponseType(typeof(JobStatusCountsResponse), StatusCodes.Status200OK)]
+        public async Task<ActionResult<JobStatusCountsResponse>> GetJobStatusCounts(CancellationToken cancellationToken)
+        {
+            JobStatusCounts counts = await _jobService.GetJobStatusCountsAsync(cancellationToken);
+            return Ok(JobStatusCountsResponse.FromCounts(counts));
+        }
+
         /// <summary>
         ///     Gets all jobs with optional filtering and pagination.
         /// </summary>
