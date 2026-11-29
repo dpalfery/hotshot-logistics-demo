@@ -638,7 +638,15 @@ test.describe('Dashboard Overview', () => {
       const group = page.getByRole('group', { name: 'Job status counts' });
       await expect(group.getByTestId('metric-status-pending')).toHaveText('8');
 
+      const nextFrameProcessed = page.waitForRequest(request => {
+        const url = new URL(request.url());
+        return url.origin === 'https://localhost:5001' &&
+          url.pathname === '/api/job' &&
+          !url.searchParams.has('isActive');
+      });
       signalR.failJobStatusRead();
+      signalR.invoke('JobStatusUpdated', 'job-processed-after-read', 1);
+      await nextFrameProcessed;
 
       await expect(group.getByTestId('metric-status-pending')).toHaveText('8');
       await expect(group.getByRole('alert')).toHaveCount(0);
@@ -688,29 +696,37 @@ test.describe('Dashboard Overview', () => {
       await expect(page.locator('[data-testid="metric-total-jobs"]')).toHaveText('3');
     });
 
-    test('fetches fresh fallback counts after the dashboard remounts', async ({ page }) => {
+    test('does not reuse an in-flight fallback after the dashboard remounts', async ({ page }) => {
       await expect(page.getByTestId('metric-status-pending')).toHaveText('0');
       let countsRequests = 0;
+      const releases: Array<() => void> = [];
       await page.route('**/api/job/status/counts', async route => {
         countsRequests += 1;
+        const requestNumber = countsRequests;
+        await new Promise<void>(resolve => {
+          releases.push(resolve);
+        });
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ pending: countsRequests, assigned: 4, enRoute: 3, received: 2 })
+          body: JSON.stringify({ pending: requestNumber, assigned: 4, enRoute: 3, received: 2 })
         });
       });
       await page.route('**/realtime/negotiate**', route => route.fulfill({ status: 500 }));
 
       await page.reload();
-      const group = page.getByRole('group', { name: 'Job status counts' });
-      await expect(group.getByTestId('metric-status-pending')).toHaveText('1');
+      await expect.poll(() => countsRequests).toBe(1);
       await page.getByRole('link', { name: 'Jobs', exact: true }).first().click();
       await expect(page).toHaveURL('/jobs');
       await page.getByRole('link', { name: 'Dashboard', exact: true }).first().click();
       await expect(page).toHaveURL('/');
+      await expect.poll(() => countsRequests).toBe(2);
 
+      releases[1]();
+      const group = page.getByRole('group', { name: 'Job status counts' });
       await expect(group.getByTestId('metric-status-pending')).toHaveText('2');
-      expect(countsRequests).toBe(2);
+      releases[0]();
+      await expect(group.getByTestId('metric-status-pending')).toHaveText('2');
     });
 
     test('reads counts once again after realtime recovery and not for pushes', async ({ page }) => {

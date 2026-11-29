@@ -11,8 +11,6 @@ export type JobStatusCountsState =
   | { status: 'error' }
   | { status: 'data'; counts: JobStatusCounts };
 
-let initialFallback: Promise<JobStatusCounts> | null = null;
-
 export function useJobStatusCounts(): JobStatusCountsState {
   const [state, setState] = useState<JobStatusCountsState>({ status: 'loading' });
   const mounted = useRef(false);
@@ -64,17 +62,14 @@ export function useJobStatusCounts(): JobStatusCountsState {
     if (fallbackAttempted.current) return;
     fallbackAttempted.current = true;
     const fallbackOperation = operation.current;
-    const request = initialFallback ?? apiService.getJobStatusCounts();
-    initialFallback = request;
+    const request = apiService.getJobStatusCounts();
     void request.then(
       counts => {
-        if (initialFallback === request) initialFallback = null;
         if (mounted.current && operation.current === fallbackOperation) {
           setState({ status: 'data', counts });
         }
       },
       error => {
-        if (initialFallback === request) initialFallback = null;
         console.error('Failed to load job status counts:', error);
         if (mounted.current && operation.current === fallbackOperation) {
           setState({ status: 'error' });
