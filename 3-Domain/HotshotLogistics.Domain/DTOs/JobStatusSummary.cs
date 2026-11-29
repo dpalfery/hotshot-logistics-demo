@@ -1,0 +1,8 @@
+namespace HotshotLogistics.Domain.DTOs;
+
+/// <summary>Counts of jobs in each status from one consistent read.</summary>
+/// <param name="Pending">The number of pending jobs.</param>
+/// <param name="Assigned">The number of assigned jobs.</param>
+/// <param name="EnRoute">The number of en route jobs.</param>
+/// <param name="Received">The number of received jobs.</param>
+public sealed record JobStatusSummary(long Pending, long Assigned, long EnRoute, long Received);

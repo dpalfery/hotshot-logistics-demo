@@ -118,6 +118,13 @@ namespace HotshotLogistics.Application.Services
             return BroadcastJobStatusUpdate(jobId, status);
         }
 
+        /// <inheritdoc />
+        public Task BroadcastJobStatusSummaryUpdate(JobStatusSummary summary)
+        {
+            return signalRClient.SendToGroupAsync(
+                RealtimeGroups.Admins, nameof(IRealtimeHubClient.JobStatusSummaryUpdated), summary);
+        }
+
         Task IRealtimeService.BroadcastDriverStatusChange(int driverId, DriverStatus status)
         {
             return BroadcastDriverStatusChange(driverId, status);

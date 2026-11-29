@@ -5,7 +5,9 @@
 using FluentAssertions;
 using HotshotLogistics.Data;
 using HotshotLogistics.Domain.Entities;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
+using Moq;
 
 namespace HotshotLogistics.Tests.Jobs
 {
@@ -57,6 +59,38 @@ namespace HotshotLogistics.Tests.Jobs
         public async ValueTask DisposeAsync()
         {
             await _cleanup.CleanUpAsync();
+        }
+
+        [DatabaseFact]
+        public async Task GetStatusSummaryAsync_CountsSparseAndEmptyTables()
+        {
+            (await ReadIsolatedSummaryAsync()).Should().Be(new JobStatusSummary(0, 0, 0, 0));
+            (await ReadIsolatedSummaryAsync(JobStatus.Pending, JobStatus.Pending, JobStatus.EnRoute))
+                .Should().Be(new JobStatusSummary(2, 0, 1, 0));
+        }
+
+        private static async Task<JobStatusSummary> ReadIsolatedSummaryAsync(params JobStatus[] jobs)
+        {
+            await using SqlConnection connection = new(TestDatabaseHelper.GetConnectionString());
+            await connection.OpenAsync();
+            await using SqlCommand command = new("CREATE TABLE #Jobs (Status int NOT NULL);", connection);
+            await command.ExecuteNonQueryAsync();
+            command.CommandText = "INSERT INTO #Jobs (Status) VALUES (@Status)";
+            SqlParameter status = command.Parameters.Add("@Status", System.Data.SqlDbType.Int);
+            foreach (JobStatus job in jobs)
+            {
+                status.Value = (int)job;
+                await command.ExecuteNonQueryAsync();
+            }
+
+            Mock<ISqlConnectionFactory> factory = new();
+            factory.Setup(f => f.OpenConnectionAsync(It.IsAny<CancellationToken>())).ReturnsAsync(connection);
+            return await new IsolatedJobRepository(factory.Object).GetStatusSummaryAsync();
+        }
+
+        private sealed class IsolatedJobRepository(ISqlConnectionFactory factory) : JobRepository(factory)
+        {
+            protected override string GetTableName() => "#Jobs";
         }
 
         /// <summary>

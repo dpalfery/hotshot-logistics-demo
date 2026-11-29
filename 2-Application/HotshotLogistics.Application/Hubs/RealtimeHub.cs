@@ -74,6 +74,14 @@ namespace HotshotLogistics.Application.Hubs
             await base.OnDisconnectedAsync(exception);
         }
 
+        /// <summary>Confirms that this connection has finished joining the dashboard audience.</summary>
+        [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
+        public Task ConfirmDashboardSubscription()
+        {
+            // SignalR dispatches invocations only after OnConnectedAsync finishes.
+            return Task.CompletedTask;
+        }
+
         /// <summary>
         ///     Broadcast job status update to all connected clients tracking the job
         /// </summary>

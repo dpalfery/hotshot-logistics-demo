@@ -11,10 +11,14 @@ let activeSubscribers = 0;
  * handlers on it. `subscribe` registers the handlers and returns the function that removes them;
  * pass a stable function (`useCallback`), because a new one reconnects.
  *
- * @returns true when the connection could not be opened, so the view can say live updates are off.
+ * The optional `beforeConnect` registers handlers that must see the first server message.
+ * @returns the initial connection state.
  */
-export function useRealtimeSubscription(subscribe: (service: SignalRService) => () => void): boolean {
-  const [connectionFailed, setConnectionFailed] = useState(false);
+export function useRealtimeSubscription(
+  subscribe: (service: SignalRService) => (() => void) | Promise<() => void>,
+  beforeConnect?: (service: SignalRService) => () => void,
+): 'connecting' | 'connected' | 'failed' {
+  const [connectionState, setConnectionState] = useState<'connecting' | 'connected' | 'failed'>('connecting');
 
   useEffect(() => {
     // StrictMode runs this effect, its cleanup and this effect again: a connection attempt that
@@ -23,6 +27,7 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
     let unsubscribe: (() => void) | undefined;
 
     activeSubscribers += 1;
+    const unsubscribeEarly = beforeConnect?.(signalRService);
 
     const connect = async () => {
       try {
@@ -35,12 +40,17 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
           }
           return;
         }
-        setConnectionFailed(false);
-        unsubscribe = subscribe(signalRService);
+        const cleanup = await subscribe(signalRService);
+        if (cancelled) {
+          cleanup();
+          return;
+        }
+        unsubscribe = cleanup;
+        setConnectionState('connected');
       } catch (error) {
         if (cancelled) return;
         console.error('Failed to connect to SignalR:', error);
-        setConnectionFailed(true);
+        setConnectionState('failed');
       }
     };
 
@@ -48,6 +58,7 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
 
     return () => {
       cancelled = true;
+      unsubscribeEarly?.();
       unsubscribe?.();
       activeSubscribers -= 1;
       if (activeSubscribers > 0) return;
@@ -57,7 +68,7 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
         console.error('Failed to disconnect from SignalR:', error);
       });
     };
-  }, [subscribe]);
+  }, [subscribe, beforeConnect]);
 
-  return connectionFailed;
+  return connectionState;
 }

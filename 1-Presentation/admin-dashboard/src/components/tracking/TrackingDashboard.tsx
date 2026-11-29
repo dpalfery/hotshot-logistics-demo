@@ -35,7 +35,7 @@ export function TrackingDashboard() {
       service.offNotification(onNotification);
     };
   }, []);
-  const liveUpdatesFailed = useRealtimeSubscription(subscribeToLiveUpdates);
+  const liveUpdatesFailed = useRealtimeSubscription(subscribeToLiveUpdates) === 'failed';
 
   const activeJobs = jobsResult?.items.filter(job =>
     job.status === JobStatus.EnRoute || job.status === JobStatus.Assigned

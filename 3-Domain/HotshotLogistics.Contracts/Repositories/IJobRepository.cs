@@ -7,6 +7,18 @@ namespace HotshotLogistics.Contracts.Repositories
 {
     public interface IJobRepository : IRepository<Job>
     {
+        /// <summary>Gets all four job status counts in one consistent read.</summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The job status counts.</returns>
+        Task<JobStatusSummary> GetStatusSummaryAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>Updates the timestamp after tracking, without writing the job's status or other fields.</summary>
+        /// <param name="id">The job identifier.</param>
+        /// <param name="updatedAt">The timestamp to save.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>Whether the job still existed.</returns>
+        Task<bool> UpdateTrackingTimestampAsync(string id, DateTime updatedAt, CancellationToken cancellationToken = default);
+
         /// <summary>
         ///     Gets all jobs.
         /// </summary>

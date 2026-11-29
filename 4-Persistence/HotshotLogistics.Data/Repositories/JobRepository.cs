@@ -34,6 +34,48 @@ namespace HotshotLogistics.Data.Repositories
         }
 
         /// <inheritdoc />
+        public async Task<JobStatusSummary> GetStatusSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            // HOLDLOCK gives this one statement serializable isolation even without database row versioning.
+            string query = $"""
+                SELECT COUNT_BIG(CASE WHEN Status = @Pending THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @Assigned THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @EnRoute THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @Received THEN 1 END),
+                       COUNT_BIG(*)
+                FROM {GetTableName()} WITH (HOLDLOCK)
+                """;
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.Add("@Pending", SqlDbType.Int).Value = (int)JobStatus.Pending;
+            command.Parameters.Add("@Assigned", SqlDbType.Int).Value = (int)JobStatus.Assigned;
+            command.Parameters.Add("@EnRoute", SqlDbType.Int).Value = (int)JobStatus.EnRoute;
+            command.Parameters.Add("@Received", SqlDbType.Int).Value = (int)JobStatus.Received;
+
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                throw new InvalidOperationException("The job status aggregate did not return a result.");
+            }
+
+            JobStatusSummary summary = new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3));
+            if (summary.Pending + summary.Assigned + summary.EnRoute + summary.Received != reader.GetInt64(4))
+            {
+                throw new InvalidOperationException("The Jobs table contains an unsupported status.");
+            }
+
+            return summary;
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> UpdateTrackingTimestampAsync(string id, DateTime updatedAt, CancellationToken cancellationToken = default)
+        {
+            string query = $"UPDATE {GetTableName()} SET UpdatedAt = @UpdatedAt WHERE Id = @Id";
+            SqlParameter[] parameters = [new("@UpdatedAt", updatedAt), new("@Id", id)];
+            return await ExecuteNonQueryAsync(query, parameters, cancellationToken) > 0;
+        }
+
+        /// <inheritdoc />
         public async Task<Job?> GetJobByIdAsync(string id, CancellationToken cancellationToken = default)
         {
             return await GetByIdAsync(id, cancellationToken);
