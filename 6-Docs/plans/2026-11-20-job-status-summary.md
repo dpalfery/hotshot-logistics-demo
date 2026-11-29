@@ -72,17 +72,20 @@ Locking the scan trades brief writer contention for a consistent snapshot on SQL
 
 ## Completion summary
 
-The solution build and 65 targeted unit tests passed, and the Chromium overview run passed all 34 tests, as reported
-in the delivery evidence. Closeout checked the implementation and relevant test coverage against the requirements:
+The final delivery evidence reports:
+
+- The solution built cleanly. All 65 targeted job/realtime unit tests and 19 API/hub authorization tests passed.
+- All 7 SQL job broadcast integration tests passed. The focused rerun also passed both the summary and invalid-status cases.
+- All 34 Chromium dashboard-overview tests passed. All 6 final summary-focused Playwright cases passed across
+  Chromium, Firefox, and WebKit.
+
+Closeout checked the implementation and relevant test coverage against the requirements:
 
 | Requirement | Implementation and verification evidence |
 |---|---|
-| R1 | `JobController.GetJobStatusSummary` allows Admin, Manager, or Driver and reads `JobRepository.GetJobStatusSummaryAsync`. One SQL statement counts all four statuses from `Jobs`; the response DTO holds four integers and no job records. `JobStatusBroadcastIntegrationTests.StatusSummary_MatchesStoredJobsAndPublishesThePostWriteCounts` covers the SQL-backed HTTP counts. |
-| R2 | `JobService` reads and publishes the summary after successful saves, including deletion, and `RealtimeService` sends only to `admins`. `RealtimeBroadcastWireTests.BroadcastJobStatusSummary_DeliversOneCompleteSnapshotToTheAdminsGroup` covers event delivery; the overview browser spec covers snapshot replacement without HTTP and refresh on reconnect. |
+| R1 | `JobController.GetJobStatusSummary` allows Admin, Manager, or Driver and calls `IJobService.GetJobStatusSummaryAsync`, which delegates to `JobRepository.GetJobStatusSummaryAsync`. One SQL statement counts all four statuses from `Jobs`; the response DTO holds four integers and no job records. `JobStatusBroadcastIntegrationTests.StatusSummary_MatchesStoredJobsAndPublishesThePostWriteCounts` covers the SQL-backed HTTP counts. |
+| R2 | After successful saves, including deletion, publication uses the same service method and repository aggregate as the GET, and `RealtimeService` sends the summary only to `admins`. `RealtimeBroadcastWireTests.BroadcastJobStatusSummary_DeliversOneCompleteSnapshotToTheAdminsGroup` covers event delivery; the overview browser spec covers snapshot replacement without HTTP and refresh on reconnect. |
 | R3 | `DashboardOverview` renders the four `StatCard`s above Recent Jobs. The overview browser spec covers order, zero counts, and summary loading and failure isolated from the rest of the page. |
-
-- NOT VERIFIED: SQL-backed HTTP and post-write integration rerun — still in progress at closeout; no final result supplied.
-- NOT VERIFIED: final multi-browser overview run — still in progress at closeout; only Chromium is confirmed.
 
 ## Closeout mapping
 
