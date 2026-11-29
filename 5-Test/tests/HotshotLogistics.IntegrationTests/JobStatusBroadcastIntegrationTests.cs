@@ -20,6 +20,7 @@ namespace HotshotLogistics.IntegrationTests
     public class JobStatusBroadcastIntegrationTests : IntegrationTestBase
     {
         private const string s_jobStatusUpdated = "JobStatusUpdated";
+        private const string s_jobStatusCountsUpdated = "JobStatusCountsUpdated";
 
         private readonly HttpClient _client;
         private readonly RecordingSignalRClient _signalR = new();
@@ -90,6 +91,95 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Empty(_signalR.GroupSends);
         }
 
+        [Fact]
+        public async Task JobMutations_PublishStoredCountsOnlyToAdmins()
+        {
+            // 1. Create -> publishes JobStatusCountsUpdated only to admins
+            _signalR.Clear();
+            Job job = await CreateJobAsync("bc-counts");
+            JobStatusCountsSnapshotDto createSnapshot = VerifyCountsPublishedOnlyToAdmins();
+            Assert.True(createSnapshot.Revision > 0);
+            Assert.DoesNotContain(_signalR.GroupSends,
+                g => g.Method == s_jobStatusCountsUpdated && g.Group != RealtimeGroups.Admins);
+
+            // 2. Assign driver (Pending -> Assigned): capture HTTP baseline immediately before assignment
+            int driverId = await CreateDriverAsync();
+            JobStatusCountsDto baseline = await GetHttpStatusCountsAsync();
+            _signalR.Clear();
+
+            using HttpResponseMessage assignResponse = await _client.PostAsJsonAsync(
+                $"/api/Job/{job.Id}/assign-driver", new { driverId });
+            assignResponse.EnsureSuccessStatusCode();
+
+            // Verify persisted status by ID
+            using HttpResponseMessage persistedResponse = await _client.GetAsync($"/api/Job/{job.Id}");
+            persistedResponse.EnsureSuccessStatusCode();
+            Job? persistedJob = await persistedResponse.Content.ReadFromJsonAsync<Job>();
+            Assert.NotNull(persistedJob);
+            Assert.Equal(JobStatus.Assigned, persistedJob.Status);
+
+            // Verify emitted snapshot and fresh HTTP summary both show Pending down and Assigned up by at least one
+            JobStatusCountsSnapshotDto assignSnapshot = VerifyCountsPublishedOnlyToAdmins();
+            Assert.True(assignSnapshot.Revision > createSnapshot.Revision);
+            Assert.True(assignSnapshot.Counts.Pending <= baseline.Pending - 1,
+                $"Expected snapshot Pending <= {baseline.Pending - 1}, got {assignSnapshot.Counts.Pending}");
+            Assert.True(assignSnapshot.Counts.Assigned >= baseline.Assigned + 1,
+                $"Expected snapshot Assigned >= {baseline.Assigned + 1}, got {assignSnapshot.Counts.Assigned}");
+
+            JobStatusCountsDto afterAssignHttp = await GetHttpStatusCountsAsync();
+            Assert.True(afterAssignHttp.Pending <= baseline.Pending - 1,
+                $"Expected HTTP Pending <= {baseline.Pending - 1}, got {afterAssignHttp.Pending}");
+            Assert.True(afterAssignHttp.Assigned >= baseline.Assigned + 1,
+                $"Expected HTTP Assigned >= {baseline.Assigned + 1}, got {afterAssignHttp.Assigned}");
+
+            // 3. Status update -> publishes counts
+            _signalR.Clear();
+            using HttpResponseMessage statusResponse = await PutStatusAsync(job.Id, JobStatus.EnRoute);
+            statusResponse.EnsureSuccessStatusCode();
+            JobStatusCountsSnapshotDto statusSnapshot = VerifyCountsPublishedOnlyToAdmins();
+            Assert.True(statusSnapshot.Revision > assignSnapshot.Revision);
+
+            // 4. Full job update (including resetting to Pending so delete succeeds) -> publishes counts
+            _signalR.Clear();
+            Job updated = NewJob(job.Id, JobStatus.Pending);
+            using HttpResponseMessage updateResponse = await _client.PutAsJsonAsync($"/api/Job/{job.Id}", updated);
+            updateResponse.EnsureSuccessStatusCode();
+            JobStatusCountsSnapshotDto updateSnapshot = VerifyCountsPublishedOnlyToAdmins();
+            Assert.True(updateSnapshot.Revision > statusSnapshot.Revision);
+
+            // 5. Delete -> publishes counts
+            _signalR.Clear();
+            using HttpResponseMessage deleteResponse = await _client.DeleteAsync($"/api/Job/{job.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+            JobStatusCountsSnapshotDto deleteSnapshot = VerifyCountsPublishedOnlyToAdmins();
+            Assert.True(deleteSnapshot.Revision > updateSnapshot.Revision);
+
+            // 6. Failed write -> sends nothing
+            _signalR.Clear();
+            using HttpResponseMessage missingResponse =
+                await PutStatusAsync($"test-missing-{Guid.NewGuid():N}", JobStatus.EnRoute);
+            Assert.NotEqual(HttpStatusCode.OK, missingResponse.StatusCode);
+            Assert.Empty(_signalR.GroupSends);
+        }
+
+        private async Task<JobStatusCountsDto> GetHttpStatusCountsAsync()
+        {
+            using HttpResponseMessage response = await _client.GetAsync("/api/job/status/counts");
+            response.EnsureSuccessStatusCode();
+            JobStatusCountsDto? counts = await response.Content.ReadFromJsonAsync<JobStatusCountsDto>();
+            Assert.NotNull(counts);
+            return counts;
+        }
+
+        private JobStatusCountsSnapshotDto VerifyCountsPublishedOnlyToAdmins()
+        {
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Method == s_jobStatusCountsUpdated);
+            Assert.Equal(RealtimeGroups.Admins, send.Group);
+            object arg = Assert.Single(send.Args);
+            return Assert.IsType<JobStatusCountsSnapshotDto>(arg);
+        }
+
         private async Task<HttpResponseMessage> PutStatusAsync(string jobId, JobStatus status)
         {
             // Changing a status needs the manager or driver role; the default test identity is an admin
@@ -103,7 +193,8 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(s_jobStatusUpdated, send.Method);
             Assert.Equal(new object[] { jobId, status }, send.Args);
         }

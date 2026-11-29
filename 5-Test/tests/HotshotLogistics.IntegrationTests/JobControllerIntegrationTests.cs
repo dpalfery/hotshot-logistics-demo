@@ -353,6 +353,60 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Equal(3, all.TotalCount);
         }
 
+        [Fact]
+        public async Task StatusCounts_UsesCountsOnlyAndKeepsIdRoute()
+        {
+            Job ownJob = await CreateOwnJobAsync("counts");
+
+            using HttpResponseMessage countsResponse = await Client.GetAsync("/api/job/status/counts");
+            countsResponse.EnsureSuccessStatusCode();
+            Assert.Equal("application/json; charset=utf-8",
+                countsResponse.Content.Headers.ContentType?.ToString());
+
+            using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(
+                await countsResponse.Content.ReadAsStringAsync());
+            System.Text.Json.JsonElement root = document.RootElement;
+            Assert.Equal(System.Text.Json.JsonValueKind.Object, root.ValueKind);
+
+            string[] propertyNames = [.. root.EnumerateObject().Select(p => p.Name)];
+            Assert.Equal(["pending", "assigned", "enRoute", "received"], propertyNames);
+            foreach (string name in propertyNames)
+            {
+                System.Text.Json.JsonElement property = root.GetProperty(name);
+                Assert.Equal(System.Text.Json.JsonValueKind.Number, property.ValueKind);
+                Assert.True(property.GetInt64() >= 0, $"Expected non-negative count for {name}");
+            }
+
+            using HttpResponseMessage byIdResponse = await Client.GetAsync($"/api/job/{ownJob.Id}");
+            byIdResponse.EnsureSuccessStatusCode();
+            Job? fetchedJob = await byIdResponse.Content.ReadFromJsonAsync<Job>();
+            Assert.NotNull(fetchedJob);
+            Assert.Equal(ownJob.Id, fetchedJob.Id);
+        }
+
+        [Fact]
+        public async Task StatusCounts_RequiresExistingGlobalJobsAccess()
+        {
+            using HttpClient anonymousClient = Factory.CreateClient();
+            using HttpResponseMessage anonymousResponse = await anonymousClient.GetAsync("/api/job/status/counts");
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
+
+            using HttpRequestMessage driverRequest = new(HttpMethod.Get, "/api/job/status/counts");
+            driverRequest.Headers.Add("X-Test-Role", "Driver");
+            using HttpResponseMessage driverResponse = await Client.SendAsync(driverRequest);
+            Assert.Equal(HttpStatusCode.Forbidden, driverResponse.StatusCode);
+
+            using HttpRequestMessage customerRequest = new(HttpMethod.Get, "/api/job/status/counts");
+            customerRequest.Headers.Add("X-Test-Role", "Customer");
+            using HttpResponseMessage customerResponse = await Client.SendAsync(customerRequest);
+            Assert.Equal(HttpStatusCode.Forbidden, customerResponse.StatusCode);
+
+            using HttpRequestMessage managerRequest = new(HttpMethod.Get, "/api/job/status/counts");
+            managerRequest.Headers.Add("X-Test-Role", "Manager");
+            using HttpResponseMessage managerResponse = await Client.SendAsync(managerRequest);
+            Assert.Equal(HttpStatusCode.OK, managerResponse.StatusCode);
+        }
+
         private async Task SetStatusAsync(string jobId, JobStatus status)
         {
             // Changing a status needs the manager role; the default test identity is an admin

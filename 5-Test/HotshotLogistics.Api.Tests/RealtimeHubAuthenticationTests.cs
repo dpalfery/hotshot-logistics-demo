@@ -6,6 +6,8 @@ using System.Text.Json;
 using FluentAssertions;
 using HotshotLogistics.Application.Authorization;
 using HotshotLogistics.Application.Hubs;
+using HotshotLogistics.Contracts.Repositories;
+using HotshotLogistics.Domain.DTOs;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
@@ -14,6 +16,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Moq;
 using Xunit;
 
 namespace HotshotLogistics.Api.Tests
@@ -158,6 +161,89 @@ namespace HotshotLogistics.Api.Tests
             await options.Events.OnMessageReceived(context);
 
             context.Token.Should().Be(expectedToken);
+        }
+
+        [Theory]
+        [InlineData(AuthorizationPolicies.Admin)]
+        [InlineData(AuthorizationPolicies.Manager)]
+        public async Task StatusCountsHubRead_RequiresPolicy_AllowsManagerOrAdmin(string role)
+        {
+            GroupRecordingLifetimeManager wire = new();
+            Mock<IJobRepository> jobRepo = new();
+            jobRepo.Setup(r => r.GetStatusCountsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new JobStatusCountsDto(3, 2, 1, 4));
+            await using WebApplicationFactory<Program> factory = ApiHostFactory.Create(
+                configureServices: services =>
+                {
+                    services.ReplaceSingleton<HubLifetimeManager<RealtimeHub>>(wire);
+                    services.ReplaceScoped(jobRepo.Object);
+                });
+            string connectionToken = await NegotiateAsync(factory, role);
+
+            using WebSocket socket = await OpenSocketAsync(factory, $"/realtime?id={connectionToken}", role);
+            await HandshakeAsync(socket);
+
+            using JsonDocument completion = await InvokeHubMethodAsync(socket, "GetJobStatusCounts");
+            JsonElement root = completion.RootElement;
+            root.GetProperty("type").GetInt32().Should().Be(3);
+            root.TryGetProperty("error", out _).Should().BeFalse();
+            JsonElement result = root.GetProperty("result");
+            result.GetProperty("revision").GetInt64().Should().BePositive();
+            JsonElement counts = result.GetProperty("counts");
+            counts.GetProperty("pending").GetInt64().Should().Be(3);
+            counts.GetProperty("assigned").GetInt64().Should().Be(2);
+            counts.GetProperty("enRoute").GetInt64().Should().Be(1);
+            counts.GetProperty("received").GetInt64().Should().Be(4);
+        }
+
+        [Fact]
+        public async Task StatusCountsHubRead_RequiresPolicy()
+        {
+            GroupRecordingLifetimeManager wire = new();
+            Mock<IJobRepository> jobRepo = new();
+            jobRepo.Setup(r => r.GetStatusCountsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new JobStatusCountsDto(3, 2, 1, 4));
+            await using WebApplicationFactory<Program> factory = ApiHostFactory.Create(
+                configureServices: services =>
+                {
+                    services.ReplaceSingleton<HubLifetimeManager<RealtimeHub>>(wire);
+                    services.ReplaceScoped(jobRepo.Object);
+                });
+            string connectionToken = await NegotiateAsync(factory, AuthorizationPolicies.Driver);
+
+            using WebSocket socket = await OpenSocketAsync(
+                factory, $"/realtime?id={connectionToken}", AuthorizationPolicies.Driver);
+            await HandshakeAsync(socket);
+
+            using JsonDocument completion = await InvokeHubMethodAsync(socket, "GetJobStatusCounts");
+            JsonElement root = completion.RootElement;
+            root.GetProperty("type").GetInt32().Should().Be(3);
+            root.GetProperty("error").GetString().Should().NotBeNullOrWhiteSpace();
+            root.TryGetProperty("result", out _).Should().BeFalse();
+            jobRepo.Verify(r => r.GetStatusCountsAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        private static async Task<JsonDocument> InvokeHubMethodAsync(WebSocket socket, string target)
+        {
+            string invocation =
+                $"{{\"type\":1,\"invocationId\":\"counts-1\",\"target\":\"{target}\",\"arguments\":[]}}{s_recordSeparator}";
+            await socket.SendAsync(Encoding.UTF8.GetBytes(invocation), WebSocketMessageType.Text, true,
+                TestContext.Current.CancellationToken);
+
+            byte[] buffer = new byte[4096];
+            StringBuilder received = new();
+            while (true)
+            {
+                WebSocketReceiveResult chunk =
+                    await socket.ReceiveAsync(buffer, TestContext.Current.CancellationToken);
+                received.Append(Encoding.UTF8.GetString(buffer, 0, chunk.Count));
+                int sep = received.ToString().IndexOf(s_recordSeparator);
+                if (sep >= 0)
+                {
+                    string frame = received.ToString(0, sep);
+                    return JsonDocument.Parse(frame);
+                }
+            }
         }
 
         private static WebApplicationFactory<Program> CreateFactory(GroupRecordingLifetimeManager wire)

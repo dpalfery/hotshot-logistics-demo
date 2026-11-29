@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using HotshotLogistics.Application.Hubs;
 using HotshotLogistics.Application.Services;
@@ -5,6 +6,7 @@ using HotshotLogistics.Contracts.Hubs;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace HotshotLogistics.Tests.Communication
 {
@@ -48,6 +50,44 @@ namespace HotshotLogistics.Tests.Communication
 
             _wire.Sent.Select(m => m.Group).Should().BeEquivalentTo(["admins", "job-job-42"]);
             _wire.Sent.Should().OnlyContain(m => m.Method == "JobStatusUpdated");
+        }
+
+        [Fact]
+        public async Task StatusCountsPush_UsesTypedClientWire()
+        {
+            ServiceCollection services = new();
+            services.AddLogging();
+            services.AddSignalR();
+            services.AddSingleton<HubLifetimeManager<RealtimeHub>>(_wire);
+            IServiceProvider provider = services.BuildServiceProvider();
+
+            SignalRClientWrapper client = new(
+                provider.GetRequiredService<IHubContext<RealtimeHub, IRealtimeHubClient>>());
+            Mock<IJobRepository> jobRepo = new();
+            jobRepo.Setup(r => r.GetStatusCountsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new JobStatusCountsDto(4, 3, 2, 1));
+            using JobStatusCountsReadOrder readOrder = new();
+            JobStatusCountsService countsService = new(
+                jobRepo.Object,
+                client,
+                readOrder,
+                NullLogger<JobStatusCountsService>.Instance);
+
+            await countsService.PublishAsync(CancellationToken.None);
+
+            RecordedSend send = _wire.Sent.Should().ContainSingle().Subject;
+            send.Group.Should().Be(RealtimeGroups.Admins);
+            send.Method.Should().Be(nameof(IRealtimeHubClient.JobStatusCountsUpdated));
+            send.Args.Should().HaveCount(1);
+            JobStatusCountsSnapshotDto snapshot = send.Args[0].Should().BeOfType<JobStatusCountsSnapshotDto>().Subject;
+            snapshot.Counts.Should().Be(new JobStatusCountsDto(4, 3, 2, 1));
+            snapshot.Revision.Should().Be(1);
+
+            string json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            using JsonDocument doc = JsonDocument.Parse(json);
+            doc.RootElement.EnumerateObject().Select(p => p.Name).Should().Equal("counts", "revision");
+            doc.RootElement.GetProperty("counts").EnumerateObject().Select(p => p.Name)
+                .Should().Equal("pending", "assigned", "enRoute", "received");
         }
     }
 

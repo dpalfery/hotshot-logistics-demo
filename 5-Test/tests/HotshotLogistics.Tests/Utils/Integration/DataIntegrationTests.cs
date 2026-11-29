@@ -128,7 +128,7 @@ namespace HotshotLogistics.Tests.Utils.Integration
                 .ReturnsAsync(customer);
             JobService service = new(mockRepo.Object, customerRepoMock.Object, driverRepoMock.Object,
                 notificationServiceMock.Object, mappingServiceMock.Object, Mock.Of<IRealtimeService>(),
-                loggerMock.Object);
+                Mock.Of<IJobStatusCountsService>(), loggerMock.Object);
 
             Job created = await service.CreateJobAsync(newJob);
 

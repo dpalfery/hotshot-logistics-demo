@@ -168,7 +168,7 @@ namespace HotshotLogistics.Tests.Utils.Infrastructure
 
             JobService service = new(repoMock.Object, customerRepoMock.Object, driverRepoMock.Object,
                 notificationServiceMock.Object, mappingServiceMock.Object, Mock.Of<IRealtimeService>(),
-                loggerMock.Object);
+                Mock.Of<IJobStatusCountsService>(), loggerMock.Object);
 
             IEnumerable<Job> result = await service.GetJobsAsync(CancellationToken.None);
 
@@ -189,7 +189,7 @@ namespace HotshotLogistics.Tests.Utils.Infrastructure
             repoMock.Setup(r => r.GetJobByIdAsync("1", It.IsAny<CancellationToken>())).ReturnsAsync(job);
             JobService service = new(repoMock.Object, customerRepoMock.Object, driverRepoMock.Object,
                 notificationServiceMock.Object, mappingServiceMock.Object, Mock.Of<IRealtimeService>(),
-                loggerMock.Object);
+                Mock.Of<IJobStatusCountsService>(), loggerMock.Object);
 
             Job? result = await service.GetJobByIdAsync("1");
 
@@ -267,7 +267,7 @@ namespace HotshotLogistics.Tests.Utils.Infrastructure
 
             JobService service = new(repoMock.Object, customerRepoMock.Object, driverRepoMock.Object,
                 notificationServiceMock.Object, mappingServiceMock.Object, Mock.Of<IRealtimeService>(),
-                loggerMock.Object);
+                Mock.Of<IJobStatusCountsService>(), loggerMock.Object);
 
             Job result = await service.CreateJobAsync(job);
 
@@ -333,7 +333,7 @@ namespace HotshotLogistics.Tests.Utils.Infrastructure
             repoMock.Setup(r => r.UpdateJobAsync("1", job, It.IsAny<CancellationToken>())).ReturnsAsync(job);
             JobService service = new(repoMock.Object, customerRepoMock.Object, driverRepoMock.Object,
                 notificationServiceMock.Object, mappingServiceMock.Object, Mock.Of<IRealtimeService>(),
-                loggerMock.Object);
+                Mock.Of<IJobStatusCountsService>(), loggerMock.Object);
 
             Job? result = await service.UpdateJobAsync("1", job);
 
@@ -355,7 +355,7 @@ namespace HotshotLogistics.Tests.Utils.Infrastructure
             repoMock.Setup(r => r.DeleteJobAsync("1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
             JobService service = new(repoMock.Object, customerRepoMock.Object, driverRepoMock.Object,
                 notificationServiceMock.Object, mappingServiceMock.Object, Mock.Of<IRealtimeService>(),
-                loggerMock.Object);
+                Mock.Of<IJobStatusCountsService>(), loggerMock.Object);
 
             bool result = await service.DeleteJobAsync("1", It.IsAny<CancellationToken>());
 
