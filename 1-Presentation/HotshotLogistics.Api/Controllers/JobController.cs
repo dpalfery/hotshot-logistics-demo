@@ -371,6 +371,20 @@ namespace HotshotLogistics.Api.Controllers
         }
 
         /// <summary>
+        ///     Gets the counts of all jobs by status from a single snapshot, including zero counts.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>Counts for Pending, Assigned, EnRoute and Received jobs.</returns>
+        [HttpGet("status-summary")]
+        [Authorize(Roles = AuthorizationPolicies.Admin + "," + AuthorizationPolicies.Manager + "," + AuthorizationPolicies.Driver)]
+        [ProducesResponseType(typeof(JobStatusSummaryDto), StatusCodes.Status200OK)]
+        public async Task<ActionResult<JobStatusSummaryDto>> GetJobStatusSummary(
+            CancellationToken cancellationToken = default)
+        {
+            return Ok(await _jobService.GetJobStatusSummaryAsync(cancellationToken));
+        }
+
+        /// <summary>
         ///     Gets jobs by status.
         /// </summary>
         /// <param name="status">The job status.</param>
