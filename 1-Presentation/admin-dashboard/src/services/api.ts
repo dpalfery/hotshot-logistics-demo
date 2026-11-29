@@ -1,5 +1,6 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
+import { jobStatusSummarySchema, JobStatusSummary } from './job-status-summary';
 import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
@@ -206,6 +207,10 @@ class ApiService {
 
     const query = params.toString();
     return parseJobsPage(await this.request<unknown>('/job', {}, query || undefined));
+  }
+
+  async getJobStatusSummary(signal: AbortSignal): Promise<JobStatusSummary> {
+    return jobStatusSummarySchema.parse(await this.request<unknown>('/job/status-summary', { signal, cache: 'no-store' }));
   }
 
   /**

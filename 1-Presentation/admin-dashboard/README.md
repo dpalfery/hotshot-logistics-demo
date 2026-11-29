@@ -10,3 +10,7 @@ Detailed documentation:
 
 - [Onboarding](../../6-Docs/admin-dashboard/onboarding.md)
 - [Architecture](../../6-Docs/admin-dashboard/architecture.md)
+
+The overview uses the [job status summary contract](../HotshotLogistics.Api/README.md#job-status-summary) for the Jobs by Status cards. The dashboard reads once when it opens, applies SignalR snapshots as they arrive, and reads again after reconnecting.
+
+The dashboard derives the `/realtime` hub URL from `NEXT_PUBLIC_API_BASE_URL` when it is absolute. Set `NEXT_PUBLIC_SIGNALR_URL` when the hub is served at a different origin.

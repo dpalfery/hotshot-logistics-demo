@@ -14,6 +14,13 @@ namespace HotshotLogistics.Application.Services
     public class RealtimeService(ISignalRClientWrapper signalRClient, ILogger<RealtimeService> logger)
         : IRealtimeService
     {
+        /// <inheritdoc />
+        public Task BroadcastJobStatusSummary(JobStatusSummary summary)
+        {
+            return signalRClient.SendToGroupAsync(
+                RealtimeGroups.Admins, nameof(IRealtimeHubClient.JobStatusSummaryUpdated), summary);
+        }
+
         /// <summary>
         ///     Broadcast location update to clients tracking the job
         /// </summary>

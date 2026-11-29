@@ -18,6 +18,8 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_summaryPublishGate = new(1, 1);
+
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -111,6 +113,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(createdJob.Id, createdJob.Status);
+            await PublishStatusSummaryAsync(createdJob.Id);
 
             _logger.LogInformation("Job created successfully with ID: {JobId}", createdJob.Id);
             return createdJob;
@@ -168,6 +171,11 @@ namespace HotshotLogistics.Application.Services
                 await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
             }
 
+            if (updatedJob != null)
+            {
+                await PublishStatusSummaryAsync(updatedJob.Id);
+            }
+
             _logger.LogInformation("Job updated successfully with ID: {JobId}", id);
             return updatedJob;
         }
@@ -195,6 +203,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await PublishStatusSummaryAsync(id);
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -238,6 +247,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            await PublishStatusSummaryAsync(updatedJob.Id);
 
             // Send notification to driver
             try
@@ -294,6 +304,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            await PublishStatusSummaryAsync(updatedJob.Id);
 
             // Send notifications for status changes
             try
@@ -710,6 +721,25 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+        }
+
+        private async Task PublishStatusSummaryAsync(string jobId)
+        {
+            // Read and send in order across concurrent requests. Reading before taking the gate can send stale counts.
+            await s_summaryPublishGate.WaitAsync();
+            try
+            {
+                JobStatusSummary summary = await _jobRepository.GetStatusSummaryAsync();
+                await _realtimeService.BroadcastJobStatusSummary(summary);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to publish job status counts after saving job {JobId}", jobId);
+            }
+            finally
+            {
+                s_summaryPublishGate.Release();
             }
         }
 

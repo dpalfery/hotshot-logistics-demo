@@ -22,17 +22,6 @@ export function proxy(request: NextRequest) {
     response.headers.set('X-Content-Type-Options', 'nosniff');
     response.headers.set('X-XSS-Protection', '1; mode=block');
     response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-
-    // Enhanced CSP for production
-    response.headers.set('Content-Security-Policy',
-      "default-src 'self'; " +
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.microsoftonline.com https://*.msecnd.net; " +
-      "style-src 'self' 'unsafe-inline' https://*.microsoftonline.com; " +
-      "img-src 'self' data: https: blob:; " +
-      "connect-src 'self' https://*.microsoftonline.com https://*.msecnd.net; " +
-      "frame-src 'self' https://*.microsoftonline.com; " +
-      "font-src 'self' data: https://*.microsoftonline.com"
-    );
   }
 
   // Authentication bypass for static files and API routes that don't require auth

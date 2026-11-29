@@ -15,6 +15,11 @@ namespace HotshotLogistics.Contracts.Repositories
         Task<IEnumerable<Job>> GetJobsAsync(CancellationToken cancellationToken = default);
 
         /// <summary>
+        ///     Gets one snapshot of all four job status counts.
+        /// </summary>
+        Task<JobStatusSummary> GetStatusSummaryAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
         ///     Gets a job by its identifier.
         /// </summary>
         /// <param name="id">The job identifier.</param>
@@ -38,6 +43,11 @@ namespace HotshotLogistics.Contracts.Repositories
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The updated job if found, null otherwise.</returns>
         Task<Job?> UpdateJobAsync(string id, Job jobDetails, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        ///     Records tracking activity without writing job lifecycle fields.
+        /// </summary>
+        Task TouchTrackingAsync(string id, CancellationToken cancellationToken = default);
 
         /// <summary>
         ///     Deletes a job by its identifier.

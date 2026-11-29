@@ -20,6 +20,8 @@ namespace HotshotLogistics.IntegrationTests
     public class JobStatusBroadcastIntegrationTests : IntegrationTestBase
     {
         private const string s_jobStatusUpdated = "JobStatusUpdated";
+        private const string s_summaryUpdated = "JobStatusSummaryUpdated";
+        private const string s_summaryUrl = "/api/job/status-summary";
 
         private readonly HttpClient _client;
         private readonly RecordingSignalRClient _signalR = new();
@@ -40,6 +42,42 @@ namespace HotshotLogistics.IntegrationTests
         }
 
         [Fact]
+        public async Task SummaryAndBroadcastFollowStoredJobsAcrossCreateTransitionAndDelete()
+        {
+            JobStatusSummary initial = await ReadSummaryAsync();
+            Job moving = await CreateJobAsync("sum-a");
+            Job deletable = await CreateJobAsync("sum-b");
+            JobStatusSummary afterCreate = initial with { Pending = initial.Pending + 2 };
+            Assert.Equal(afterCreate, await ReadSummaryAsync());
+            Assert.Equal(afterCreate, Assert.IsType<JobStatusSummary>(_signalR.GroupSends
+                .Last(send => send.Method == s_summaryUpdated).Args.Single()));
+
+            _signalR.Clear();
+            using HttpResponseMessage updated = await PutStatusAsync(moving.Id, JobStatus.Received);
+            updated.EnsureSuccessStatusCode();
+            JobStatusSummary afterMove = afterCreate with
+            {
+                Pending = afterCreate.Pending - 1,
+                Received = afterCreate.Received + 1
+            };
+            Assert.Equal(afterMove, await ReadSummaryAsync());
+            VerifySummarySendOnce(afterMove);
+
+            _signalR.Clear();
+            using HttpResponseMessage deleted = await _client.DeleteAsync($"/api/job/{deletable.Id}");
+            deleted.EnsureSuccessStatusCode();
+            JobStatusSummary afterDelete = afterMove with { Pending = afterMove.Pending - 1 };
+            Assert.Equal(afterDelete, await ReadSummaryAsync());
+            VerifySummarySendOnce(afterDelete);
+
+            using HttpResponseMessage list = await _client.GetAsync("/api/job?pageSize=1");
+            list.EnsureSuccessStatusCode();
+            PagedResult<Job>? page = await list.Content.ReadFromJsonAsync<PagedResult<Job>>();
+            Assert.NotNull(page);
+            Assert.Equal(page.TotalCount, afterDelete.Pending + afterDelete.Assigned + afterDelete.EnRoute + afterDelete.Received);
+        }
+
+        [Fact]
         public async Task UpdateJob_ThatChangesTheStatus_SendsTheNewStatusToTheAdminsGroupOnce()
         {
             Job job = await CreateJobAsync("bc-update");
@@ -50,6 +88,7 @@ namespace HotshotLogistics.IntegrationTests
 
             response.EnsureSuccessStatusCode();
             VerifyAdminSendOnce(job.Id, JobStatus.EnRoute);
+            VerifySummarySendOnce(await ReadSummaryAsync());
         }
 
         [Fact]
@@ -64,6 +103,7 @@ namespace HotshotLogistics.IntegrationTests
 
             response.EnsureSuccessStatusCode();
             VerifyAdminSendOnce(job.Id, JobStatus.Assigned);
+            VerifySummarySendOnce(await ReadSummaryAsync());
         }
 
         [Theory]
@@ -103,9 +143,22 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
-            Assert.Equal(s_jobStatusUpdated, send.Method);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(new object[] { jobId, status }, send.Args);
+        }
+
+        private async Task<JobStatusSummary> ReadSummaryAsync()
+        {
+            JobStatusSummary? result = await _client.GetFromJsonAsync<JobStatusSummary>(s_summaryUrl);
+            return Assert.IsType<JobStatusSummary>(result);
+        }
+
+        private void VerifySummarySendOnce(JobStatusSummary expected)
+        {
+            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Method == s_summaryUpdated);
+            Assert.Equal(RealtimeGroups.Admins, send.Group);
+            Assert.Equal(expected, Assert.IsType<JobStatusSummary>(Assert.Single(send.Args)));
         }
 
         private async Task<int> CreateDriverAsync()

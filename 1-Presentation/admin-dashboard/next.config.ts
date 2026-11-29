@@ -1,5 +1,23 @@
 import type { NextConfig } from "next";
 
+const backendSources = new Set<string>();
+const isDevelopment = process.env.NODE_ENV === 'development';
+
+if (isDevelopment) {
+  for (const source of ['https://localhost:5001', 'wss://localhost:5001', 'http://localhost:5000', 'ws://localhost:5000']) {
+    backendSources.add(source);
+  }
+}
+
+for (const configured of [process.env.NEXT_PUBLIC_API_BASE_URL, process.env.NEXT_PUBLIC_SIGNALR_URL]) {
+  if (!configured || !URL.canParse(configured.trim())) continue;
+  const { protocol, host, origin } = new URL(configured.trim());
+  if (protocol === 'https:' || (isDevelopment && protocol === 'http:')) {
+    backendSources.add(origin);
+    backendSources.add(`${protocol === 'https:' ? 'wss:' : 'ws:'}//${host}`);
+  }
+}
+
 const nextConfig: NextConfig = {
   // `next dev` otherwise writes an untracked AGENTS.md of generic Next.js agent rules into this
   // directory on every run.
@@ -45,10 +63,7 @@ const nextConfig: NextConfig = {
               "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.microsoftonline.com https://*.msecnd.net",
               "style-src 'self' 'unsafe-inline' https://*.microsoftonline.com",
               "img-src 'self' data: https: blob:",
-              // Allow connections to backend API in development
-              process.env.NODE_ENV === 'development' 
-                ? "connect-src 'self' https://*.microsoftonline.com https://*.msecnd.net https://localhost:5001 http://localhost:5000"
-                : "connect-src 'self' https://*.microsoftonline.com https://*.msecnd.net",
+              ["connect-src 'self' https://*.microsoftonline.com https://*.msecnd.net", ...backendSources].join(' '),
               "frame-src 'self' https://*.microsoftonline.com",
               "font-src 'self' data: https://*.microsoftonline.com"
             ].join('; ')

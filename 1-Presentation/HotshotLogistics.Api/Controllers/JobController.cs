@@ -149,6 +149,23 @@ namespace HotshotLogistics.Api.Controllers
         }
 
         /// <summary>
+        ///     Gets the Pending, Assigned, EnRoute and Received counts from one snapshot of all jobs.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>Four counts, including zero for any empty status, without job records.</returns>
+        [HttpGet("status-summary")]
+        [Authorize(Roles = "Admin,Manager,Driver")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        [ProducesResponseType(typeof(JobStatusSummary), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        public async Task<ActionResult<JobStatusSummary>> GetJobStatusSummary(CancellationToken cancellationToken)
+        {
+            return Ok(await _jobRepository.GetStatusSummaryAsync(cancellationToken));
+        }
+
+        /// <summary>
         ///     Gets a job by ID.
         /// </summary>
         /// <param name="id">The job ID.</param>
