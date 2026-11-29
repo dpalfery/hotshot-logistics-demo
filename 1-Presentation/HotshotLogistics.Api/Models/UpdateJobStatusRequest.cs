@@ -2,6 +2,7 @@
 // Copyright (c) PlaceholderCompany. All rights reserved.
 // </copyright>
 
+using System.ComponentModel.DataAnnotations;
 using HotshotLogistics.Core.Enums;
 
 namespace HotshotLogistics.Api.Models
@@ -14,6 +15,7 @@ namespace HotshotLogistics.Api.Models
         /// <summary>
         ///     Gets the new job status.
         /// </summary>
+        [EnumDataType(typeof(JobStatus))]
         public JobStatus Status { get; init; }
     }
 }

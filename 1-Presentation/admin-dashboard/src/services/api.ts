@@ -1,8 +1,9 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
-import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { Job, JobStatus, JobStatusSummary, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
+const JOB_STATUS_SUMMARY_PATH = '/job/summary/status-counts';
 
 /**
  * Response-shape checks at the service boundary: a response that fails one is an error the
@@ -14,6 +15,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function unexpectedResponse(endpoint: string): Error {
   return new Error(`Unexpected response shape from ${endpoint}`);
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+export function parseJobStatusSummary(data: unknown, source: string): JobStatusSummary {
+  if (!isRecord(data)) throw unexpectedResponse(source);
+  const { pending, assigned, enRoute, received } = data;
+  if (!isCount(pending) || !isCount(assigned) || !isCount(enRoute) || !isCount(received)) {
+    throw unexpectedResponse(source);
+  }
+  return { pending, assigned, enRoute, received };
 }
 
 // The API sends JobStatus as its number, in the order of the server enum
@@ -215,6 +229,11 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusSummary(signal: AbortSignal): Promise<JobStatusSummary> {
+    const data = await this.request<unknown>(JOB_STATUS_SUMMARY_PATH, { signal, cache: 'no-store' });
+    return parseJobStatusSummary(data, JOB_STATUS_SUMMARY_PATH);
   }
 
   async getJobById(id: string): Promise<Job> {

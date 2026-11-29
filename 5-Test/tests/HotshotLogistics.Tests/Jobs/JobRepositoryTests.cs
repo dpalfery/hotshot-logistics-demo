@@ -5,7 +5,9 @@
 using FluentAssertions;
 using HotshotLogistics.Data;
 using HotshotLogistics.Domain.Entities;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
+using Moq;
 
 namespace HotshotLogistics.Tests.Jobs
 {
@@ -57,6 +59,33 @@ namespace HotshotLogistics.Tests.Jobs
         public async ValueTask DisposeAsync()
         {
             await _cleanup.CleanUpAsync();
+        }
+
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_ReturnsZeroForStatusesWithoutJobs()
+        {
+            await using SqlConnection connection = new(TestDatabaseHelper.GetConnectionString());
+            await connection.OpenAsync();
+            await using SqlCommand create = new("CREATE TABLE #SummaryJobs (Status int NOT NULL)", connection);
+            await create.ExecuteNonQueryAsync();
+            await using SqlCommand insert = new(
+                "INSERT INTO #SummaryJobs (Status) VALUES (@Pending), (@Pending), (@EnRoute)", connection);
+            insert.Parameters.AddWithValue("@Pending", (int)JobStatus.Pending);
+            insert.Parameters.AddWithValue("@EnRoute", (int)JobStatus.EnRoute);
+            await insert.ExecuteNonQueryAsync();
+
+            Mock<ISqlConnectionFactory> factory = new();
+            factory.Setup(f => f.OpenConnectionAsync(It.IsAny<CancellationToken>())).ReturnsAsync(connection);
+            JobRepository repository = new SessionLocalJobRepository(factory.Object);
+
+            JobStatusSummary summary = await repository.GetJobStatusSummaryAsync();
+
+            summary.Should().Be(new JobStatusSummary(2, 0, 1, 0));
+        }
+
+        private sealed class SessionLocalJobRepository(ISqlConnectionFactory factory) : JobRepository(factory)
+        {
+            protected override string GetTableName() => "#SummaryJobs";
         }
 
         /// <summary>

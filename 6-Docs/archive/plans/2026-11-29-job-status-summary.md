@@ -2,7 +2,7 @@
 id: plans/2026-11-29-job-status-summary
 title: Job status summary
 doc-type: plan
-status: draft
+status: archived
 component: Api
 owner: unassigned
 last-reviewed: 2026-11-29
@@ -12,7 +12,7 @@ impact-components: [Api, admin-dashboard]
 
 # Job status summary
 
-Status: Review required
+Status: Completed
 Date: 2026-11-29
 Goal: Give clients and the overview one live breakdown of jobs across the four existing statuses.
 
@@ -66,6 +66,7 @@ Goal: Give clients and the overview one live breakdown of jobs across the four e
 
 - The jobs API and admin hub use the same four-count snapshot from `Jobs`; the overview renders it using the headline card component.
 - The Release solution build and production dashboard build passed. The focused SQL integration suite passed 10 tests, the repository/job/realtime/tracking selection passed 61, the API suite passed 106, and the Chromium overview and tracking suites passed 51.
+- The three focused status-card tests passed in Firefox and WebKit (six runs). C# formatting, dashboard lint, and TypeScript checks passed.
 - R1–R2: `JobStatusBroadcastIntegrationTests` compares the HTTP counts with SQL and checks role access and changes after stored mutations. The repository test covers zero buckets.
 - R3–R4: `RealtimeBroadcastWireTests` checks full-summary delivery to the `admins` group; `RealtimeHubAuthenticationTests` checks the join acknowledgement. `dashboard-overview.spec.ts` covers card placement and independent failures, push updates without refetching, and a fresh read on reconnect.
 
@@ -73,10 +74,10 @@ Goal: Give clients and the overview one live breakdown of jobs across the four e
 
 | ID | Destination | Documentation impact | Impact components | Last reviewed | Status | ADR disposition |
 |---|---|---|---|---|---|---|
-| D1 | [API: Job status counts](../api/architecture.md#job-status-counts) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: statement-level consistency uses the existing database and requires no configuration change. |
-| D2 | [API: Realtime hub](../api/architecture.md#realtime-hub) | extends-component | Api, admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: adds an event to the existing hub and authorization boundary. |
-| D3 | [Dashboard: Overview job status cards](../admin-dashboard/architecture.md#overview-job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: reuses an existing UI component and grid. |
-| H1 | [API: Job status counts](../api/architecture.md#job-status-counts) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: records an HTTP contract on the existing jobs API. |
-| H2 | [API: Realtime hub](../api/architecture.md#realtime-hub) | extends-component | Api, admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: records the wire contract and join acknowledgement on the existing hub. |
-| H3 | [Dashboard: Overview job status cards](../admin-dashboard/architecture.md#overview-job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: records view behavior within the existing HTTP and SignalR client boundary. |
-| H4 | [API: Job status integrity](../api/architecture.md#job-status-integrity) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: enforces the existing status model and separates location writes from job writes. |
+| D1 | [API: Job status counts](../../api/architecture.md#job-status-counts) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: statement-level consistency uses the existing database and requires no configuration change. |
+| D2 | [API: Realtime hub](../../api/architecture.md#realtime-hub) | extends-component | Api, admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: adds an event to the existing hub and authorization boundary. |
+| D3 | [Dashboard: Overview job status cards](../../admin-dashboard/architecture.md#overview-job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: reuses an existing UI component and grid. |
+| H1 | [API: Job status counts](../../api/architecture.md#job-status-counts) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: records an HTTP contract on the existing jobs API. |
+| H2 | [API: Realtime hub](../../api/architecture.md#realtime-hub) | extends-component | Api, admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: records the wire contract and join acknowledgement on the existing hub. |
+| H3 | [Dashboard: Overview job status cards](../../admin-dashboard/architecture.md#overview-job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: records view behavior within the existing HTTP and SignalR client boundary. |
+| H4 | [API: Job status integrity](../../api/architecture.md#job-status-integrity) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: enforces the existing status model and separates location writes from job writes. |
