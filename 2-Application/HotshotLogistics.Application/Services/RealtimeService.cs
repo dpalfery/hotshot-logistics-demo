@@ -118,6 +118,11 @@ namespace HotshotLogistics.Application.Services
             return BroadcastJobStatusUpdate(jobId, status);
         }
 
+        Task IRealtimeService.BroadcastJobStatusCounts(JobStatusCounts counts)
+        {
+            return BroadcastJobStatusCounts(counts);
+        }
+
         Task IRealtimeService.BroadcastDriverStatusChange(int driverId, DriverStatus status)
         {
             return BroadcastDriverStatusChange(driverId, status);
@@ -148,6 +153,25 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error broadcasting job status update for job {JobId}", jobId);
+                throw;
+            }
+        }
+
+        /// <summary>
+        ///     Broadcast the number of jobs in each status to the admin dashboard
+        /// </summary>
+        public async Task BroadcastJobStatusCounts(JobStatusCounts counts)
+        {
+            try
+            {
+                await signalRClient.SendToGroupAsync(RealtimeGroups.Admins,
+                    nameof(IRealtimeHubClient.JobStatusCountsUpdated), counts);
+
+                logger.LogInformation("Job status counts broadcast: {Total} jobs", counts.Total);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error broadcasting job status counts");
                 throw;
             }
         }

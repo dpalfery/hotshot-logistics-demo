@@ -196,6 +196,7 @@ namespace HotshotLogistics.Application.Services
             if (result)
             {
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
+                await BroadcastStatusCountsAsync();
             }
 
             return result;
@@ -710,6 +711,27 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastStatusCountsAsync();
+        }
+
+        /// <summary>
+        ///     Tells the admin dashboard the stored number of jobs in each status after a change. The change is
+        ///     already saved, so the counts are read without the request's cancellation and a failure is logged
+        ///     and does not fail the request.
+        /// </summary>
+        private async Task BroadcastStatusCountsAsync()
+        {
+            try
+            {
+                JobStatusCounts counts =
+                    await _jobRepository.GetJobStatusCountsAsync(cancellationToken: CancellationToken.None);
+                await _realtimeService.BroadcastJobStatusCounts(counts);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast the job status counts");
             }
         }
 

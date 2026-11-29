@@ -8,6 +8,7 @@ import { apiService } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
+import { JobStatusCards } from './JobStatusCards';
 
 export function DashboardOverview() {
   const queryClient = useQueryClient();
@@ -134,11 +135,13 @@ export function DashboardOverview() {
               </p>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" data-testid="stats-container">
-              <StatCard label="Total Jobs" initial="J" iconClassName="bg-blue-500" testId="metric-total-jobs" stat={totalJobs} />
-              <StatCard label="Active Jobs" initial="A" iconClassName="bg-green-500" testId="metric-active-jobs" stat={activeJobs} />
-              <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
-              <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
+              <StatCard label="Total Jobs" icon="J" iconClassName="bg-blue-500" testId="metric-total-jobs" stat={totalJobs} />
+              <StatCard label="Active Jobs" icon="A" iconClassName="bg-green-500" testId="metric-active-jobs" stat={activeJobs} />
+              <StatCard label="Active Drivers" icon="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
+              <StatCard label="Overdue Invoices" icon="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <JobStatusCards />
 
             <RecentJobs state={recentJobs} />
 

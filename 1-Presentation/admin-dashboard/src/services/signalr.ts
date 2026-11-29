@@ -3,6 +3,7 @@ import { LocationUpdate, NotificationMessage } from '@/types';
 import { apiService } from './api';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  JOB_STATUS_COUNTS_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
@@ -22,9 +23,15 @@ function resolveSignalRUrl(): string {
 export class SignalRService {
   private connection: HubConnection | null = null;
   private isConnected = false;
+  private starting: Promise<void> | null = null;
+  // HubConnection has no way to remove an onreconnected handler, so one handler fans out to these
+  private readonly reconnectedCallbacks = new Set<() => void>();
 
   async connect(): Promise<void> {
     if (this.connection) {
+      // Another consumer is already opening the shared connection: wait for that start, so this
+      // caller learns of its failure too instead of registering handlers on a dead connection
+      await this.starting;
       return;
     }
 
@@ -35,16 +42,25 @@ export class SignalRService {
       .withAutomaticReconnect()
       .configureLogging(LogLevel.Information)
       .build();
+    connection.onreconnected(() => {
+      this.reconnectedCallbacks.forEach(callback => callback());
+    });
     this.connection = connection;
 
+    const starting = connection.start();
+    this.starting = starting;
     try {
-      await connection.start();
+      await starting;
     } catch (error) {
       // A connection that disconnect() replaced or removed while it was starting is not a failure
       if (this.connection === connection) {
         this.connection = null;
       }
       throw error;
+    } finally {
+      if (this.starting === starting) {
+        this.starting = null;
+      }
     }
 
     if (this.connection === connection) {
@@ -90,6 +106,28 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  // Stored per-status job counts, pushed after every change; the payload is checked by the caller
+  onJobStatusCountsUpdated(callback: (counts: unknown) => void): void {
+    if (this.connection) {
+      this.connection.on(JOB_STATUS_COUNTS_UPDATED_EVENT, callback);
+    }
+  }
+
+  offJobStatusCountsUpdated(callback: (counts: unknown) => void): void {
+    if (this.connection) {
+      this.connection.off(JOB_STATUS_COUNTS_UPDATED_EVENT, callback);
+    }
+  }
+
+  // Runs after an automatic reconnect, so a view can re-read what it may have missed while offline
+  onReconnected(callback: () => void): void {
+    this.reconnectedCallbacks.add(callback);
+  }
+
+  offReconnected(callback: () => void): void {
+    this.reconnectedCallbacks.delete(callback);
   }
 
   // Notifications

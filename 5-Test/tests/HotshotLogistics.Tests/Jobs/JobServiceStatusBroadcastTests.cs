@@ -145,6 +145,82 @@ namespace HotshotLogistics.Tests.Jobs
                 Times.Once);
         }
 
+        [Fact]
+        public async Task UpdateJobStatusAsync_PushesTheStoredStatusCountsOnceAfterTheStatusBroadcast()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            JobStatusCounts counts = new() { Pending = 1, Assigned = 2, EnRoute = 3, Received = 4, Total = 10 };
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.GetJobStatusCountsAsync(null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(counts);
+            List<string> order = [];
+            _realtimeService.Setup(r => r.BroadcastJobStatusUpdate(job.Id, JobStatus.EnRoute))
+                .Callback(() => order.Add("status")).Returns(Task.CompletedTask);
+            _realtimeService.Setup(r => r.BroadcastJobStatusCounts(counts))
+                .Callback(() => order.Add("counts")).Returns(Task.CompletedTask);
+
+            await _service.UpdateJobStatusAsync(job.Id, JobStatus.EnRoute);
+
+            _realtimeService.Verify(r => r.BroadcastJobStatusCounts(It.IsAny<JobStatusCounts>()), Times.Once);
+            order.Should().Equal("status", "counts");
+        }
+
+        [Fact]
+        public async Task UpdateJobAsync_WhenTheStatusIsUnchanged_PushesNoCounts()
+        {
+            Job stored = NewJob(JobStatus.Assigned);
+            Job changes = NewJob(JobStatus.Assigned, stored.Id);
+            _jobRepository.Setup(r => r.GetJobByIdAsync(stored.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(stored);
+            _jobRepository.Setup(r => r.UpdateJobAsync(stored.Id, changes, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(changes);
+
+            await _service.UpdateJobAsync(stored.Id, changes);
+
+            _realtimeService.Verify(r => r.BroadcastJobStatusCounts(It.IsAny<JobStatusCounts>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task DeleteJobAsync_WhenTheJobIsDeleted_PushesTheStatusCountsOnce()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            JobStatusCounts counts = new() { Total = 0 };
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.DeleteJobAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            _jobRepository.Setup(r => r.GetJobStatusCountsAsync(null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(counts);
+
+            await _service.DeleteJobAsync(job.Id);
+
+            _realtimeService.Verify(r => r.BroadcastJobStatusCounts(counts), Times.Once);
+        }
+
+        [Fact]
+        public async Task UpdateJobStatusAsync_WhenTheCountsCannotBeRead_StillReturnsTheSavedJobAndLogsAWarning()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.GetJobStatusCountsAsync(null, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("database unavailable"));
+
+            Job result = await _service.UpdateJobStatusAsync(job.Id, JobStatus.EnRoute);
+
+            result.Should().BeSameAs(job);
+            _realtimeService.Verify(r => r.BroadcastJobStatusCounts(It.IsAny<JobStatusCounts>()), Times.Never);
+            _logger.Verify(
+                l => l.Log(
+                    LogLevel.Warning,
+                    It.IsAny<EventId>(),
+                    It.Is<It.IsAnyType>((v, _) => v!.ToString()!.Contains("status counts")),
+                    It.IsAny<InvalidOperationException>(),
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+                Times.Once);
+        }
+
         private void VerifyBroadcastOnce(string jobId, JobStatus status)
         {
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(jobId, status), Times.Once);

@@ -6,9 +6,11 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-29
 code-refs:
   - JobController
+  - JobStatusCounts
+  - RealtimeService
   - TestAuthHandler
   - DomainExceptionHandler
   - CorrelationIdMiddleware
@@ -59,8 +61,31 @@ Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and com
 ## Data models
 
 Controller request and response types are `sealed record` types with `init` properties under `Models/` (namespace
-`HotshotLogistics.Api.Models`); shared DTOs live in Domain. Persistence uses native ADO.NET. See the
+`HotshotLogistics.Api.Models`); shared DTOs live in Domain. A shape that both an HTTP response and a realtime push carry,
+such as `JobStatusCounts`, is a Domain DTO (`HotshotLogistics.Domain.DTOs`), because the Application layer that sends
+the push cannot reference the API project. Persistence uses native ADO.NET. See the
 [data access layer coding standard](../standards/data-access-layer/data-access-layer.standards.md).
+
+## Job status counts
+
+`GET api/Job/status-counts` answers 200 with the number of jobs in each status and their total:
+
+```json
+{ "pending": 3, "assigned": 1, "enRoute": 0, "received": 7, "total": 11 }
+```
+
+- **Counts only.** The body is five integers, never job records, so its size does not depend on the number of jobs.
+- **One moment.** `JobRepository.GetJobStatusCountsAsync` (`IJobRepository`) reads all five values in one aggregate
+  `SELECT` over the `Jobs` table the jobs list reads (`COUNT(*)` plus one conditional `COUNT` per status), so the four
+  counts always add up to `total`. A status with no jobs is `0`.
+- **Filter.** The optional `customerId` query value scopes the counts to one customer through the same `WHERE` clause as
+  `GET api/Job`; it is the only jobs-list filter the counts accept.
+- **Access.** Policy `ManagerOrAdmin`, the same as the jobs list.
+- **Routing and contract.** `status-counts` is a literal segment, so it takes precedence over `GET api/Job/{id}`, as
+  `overdue` does; both routes resolve. The endpoint and its `JobStatusCounts` schema are in the OpenAPI document
+  (`/swagger/v1/swagger.json`).
+
+The same counts are pushed to the dashboard after every change; see [Realtime hub](#realtime-hub).
 
 ## Error handling
 
@@ -111,7 +136,7 @@ request activity.
 
 ## Testing strategy
 
-API tests live under `5-Test/` (`HotshotLogistics.Api.Tests`, integration tests). The `Program` type is public (`Program.Api.cs`) so the test host can use the real composition root.
+API tests live under `5-Test/` (`HotshotLogistics.Api.Tests`, integration tests). The `Program` type is public (`Program.Api.cs`) so the test host can use the real composition root. `OpenApiContractTests` reads `/swagger/v1/swagger.json` from that host to prove an endpoint and its schema are in the published contract.
 
 ## Realtime hub
 
@@ -128,3 +153,11 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+After each of those status broadcasts, and after a job is deleted, `JobService` reads the stored
+[job status counts](#job-status-counts) and `RealtimeService.BroadcastJobStatusCounts` sends
+`JobStatusCountsUpdated(counts)` (`IRealtimeHubClient`) to `admins` only. The payload is the same `JobStatusCounts`
+shape the endpoint answers and covers all jobs, unscoped by customer; a client that scopes by customer re-reads the
+endpoint itself. Clients are expected to apply the pushed counts rather than re-request them on each change. The counts
+are read after the change is saved, so a failure to read or send them is logged as a warning and does not fail the
+request.
