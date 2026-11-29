@@ -34,6 +34,54 @@ namespace HotshotLogistics.Data.Repositories
         }
 
         /// <inheritdoc />
+        public async Task<JobStatusCounts> GetJobStatusCountsAsync(CancellationToken cancellationToken = default)
+        {
+            string query = $"""
+                SELECT COUNT(CASE WHEN Status = @Pending THEN 1 END) AS Pending,
+                       COUNT(CASE WHEN Status = @Assigned THEN 1 END) AS Assigned,
+                       COUNT(CASE WHEN Status = @EnRoute THEN 1 END) AS EnRoute,
+                       COUNT(CASE WHEN Status = @Received THEN 1 END) AS Received,
+                       COUNT(*) AS Total
+                FROM {GetTableName()} WITH (HOLDLOCK)
+                """;
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.Add("@Pending", SqlDbType.Int).Value = (int)JobStatus.Pending;
+            command.Parameters.Add("@Assigned", SqlDbType.Int).Value = (int)JobStatus.Assigned;
+            command.Parameters.Add("@EnRoute", SqlDbType.Int).Value = (int)JobStatus.EnRoute;
+            command.Parameters.Add("@Received", SqlDbType.Int).Value = (int)JobStatus.Received;
+
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                throw new InvalidOperationException("The job status aggregate returned no row.");
+            }
+
+            JobStatusCounts counts = new(
+                reader.GetInt32(reader.GetOrdinal(nameof(JobStatusCounts.Pending))),
+                reader.GetInt32(reader.GetOrdinal(nameof(JobStatusCounts.Assigned))),
+                reader.GetInt32(reader.GetOrdinal(nameof(JobStatusCounts.EnRoute))),
+                reader.GetInt32(reader.GetOrdinal(nameof(JobStatusCounts.Received))));
+            if (counts.Pending + counts.Assigned + counts.EnRoute + counts.Received != reader.GetInt32(reader.GetOrdinal("Total")))
+            {
+                throw new InvalidOperationException("Stored jobs contain an unrecognized status.");
+            }
+
+            return counts;
+        }
+
+        /// <inheritdoc />
+        public async Task UpdateTrackingTimestampAsync(string id, CancellationToken cancellationToken = default)
+        {
+            string query = $"UPDATE {GetTableName()} SET UpdatedAt = SYSUTCDATETIME() WHERE {GetPrimaryKeyColumnName()} = @Id";
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.Add("@Id", SqlDbType.NVarChar).Value = id;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
         public async Task<Job?> GetJobByIdAsync(string id, CancellationToken cancellationToken = default)
         {
             return await GetByIdAsync(id, cancellationToken);

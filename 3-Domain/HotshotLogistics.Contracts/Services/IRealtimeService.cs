@@ -14,6 +14,8 @@ namespace HotshotLogistics.Contracts.Services
         /// </summary>
         Task BroadcastJobStatusUpdate(string jobId, JobStatus status);
 
+        Task BroadcastJobStatusCountsAsync(JobStatusCounts counts);
+
         /// <summary>
         ///     Broadcast location update to clients tracking the job
         /// </summary>

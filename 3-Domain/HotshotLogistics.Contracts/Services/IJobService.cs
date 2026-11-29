@@ -9,6 +9,8 @@ namespace HotshotLogistics.Contracts.Services
     {
         Task<IEnumerable<Job>> GetJobsAsync(CancellationToken cancellationToken = default);
 
+        Task<JobStatusCounts> GetJobStatusCountsAsync(CancellationToken cancellationToken = default);
+
         /// <summary>
         ///     Gets jobs with filtering, pagination, and sorting support.
         /// </summary>

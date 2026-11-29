@@ -61,6 +61,13 @@ namespace HotshotLogistics.Application.Hubs
                 Context.ConnectionId);
         }
 
+        /// <summary>Confirms admin-group membership before the dashboard reads its baseline.</summary>
+        [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
+        public Task JoinJobStatusCounts()
+        {
+            return Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Admins, Context.ConnectionAborted);
+        }
+
         /// <summary>
         ///     Called when a client disconnects from the hub
         /// </summary>

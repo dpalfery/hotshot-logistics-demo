@@ -18,6 +18,7 @@ export interface SignalRMock {
   socketUrls(): string[];
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
+  disconnect(): void;
 }
 
 /**
@@ -64,6 +65,14 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
       if (!socket.handshakeDone && typeof message === 'string' && message.includes('"protocol"')) {
         socket.handshakeDone = true;
         route.send(`{}${RECORD_SEPARATOR}`);
+        return;
+      }
+
+      if (typeof message === 'string') {
+        const invocation = JSON.parse(message.split(RECORD_SEPARATOR)[0]);
+        if (invocation.target === 'JoinJobStatusCounts') {
+          route.send(JSON.stringify({ type: 3, invocationId: invocation.invocationId }) + RECORD_SEPARATOR);
+        }
       }
     });
     route.onClose(() => {
@@ -77,6 +86,12 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
     openConnections: () => open().length,
     negotiateAuthorizations: () => [...negotiateAuthorizations],
     socketUrls: () => sockets.map(socket => socket.route.url()),
+    disconnect() {
+      for (const socket of open()) {
+        socket.closed = true;
+        void socket.route.close({ code: 1012 });
+      }
+    },
     invoke(target, ...args) {
       const socket = open().at(-1);
       if (!socket) {
