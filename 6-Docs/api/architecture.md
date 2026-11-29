@@ -6,9 +6,14 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-29
 code-refs:
   - JobController
+  - JobStatusSummaryDto
+  - IJobRepository
+  - JobRepository
+  - IRealtimeService
+  - RealtimeService
   - TestAuthHandler
   - DomainExceptionHandler
   - CorrelationIdMiddleware
@@ -113,6 +118,17 @@ request activity.
 
 API tests live under `5-Test/` (`HotshotLogistics.Api.Tests`, integration tests). The `Program` type is public (`Program.Api.cs`) so the test host can use the real composition root.
 
+## Job status summary
+
+`GET api/Job/status-summary` is the one-request count of jobs per status. It needs authentication only (class-level
+`[Authorize]`, no policy), because clients other than the dashboard, such as the driver app, read it. It answers
+`JobStatusSummaryDto`: `pending`, `assigned`, `enRoute`, `received` and `total` (the sum of the four); a status with no
+jobs is `0`. The body holds counts only, so its size does not depend on the number of jobs.
+
+`JobService` calls `IJobRepository.GetJobStatusSummaryAsync`. `JobRepository` reads the `Jobs` table with one
+`GROUP BY Status` statement, so the four counts describe one snapshot, and from the same stored rows the jobs list reads;
+there is no second source. The summary is also pushed live; see [Realtime hub](#realtime-hub).
+
 ## Realtime hub
 
 `RealtimeHub` at `/realtime` is `[Authorize]`: an anonymous negotiate or WebSocket request answers 401. A browser
@@ -128,3 +144,10 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+After each of those status broadcasts, and after a job is deleted (the total changes), `JobService` calls
+`IRealtimeService.BroadcastJobStatusSummary`. `RealtimeService` reads the current summary and sends the whole
+`JobStatusSummaryUpdated(JobStatusSummaryDto)` to `admins` only. The full summary is sent, not the changed status, so a
+client cannot drift and needs no request. Like `JobStatusUpdated`, it is best effort: the change is already saved, and a
+failure is logged and does not fail the request. The summary is read after the save, so two near-simultaneous changes can
+arrive out of order; the next push or a client reconnect corrects it.

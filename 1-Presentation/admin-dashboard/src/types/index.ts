@@ -32,6 +32,15 @@ export enum JobStatus {
   Received = 'Received'
 }
 
+/** The number of jobs in each status, from `GET /api/job/status-summary`; the four counts add up to `total`. */
+export interface JobStatusSummary {
+  pending: number;
+  assigned: number;
+  enRoute: number;
+  received: number;
+  total: number;
+}
+
 export enum JobPriority {
   Low = 'Low',
   Normal = 'Normal',

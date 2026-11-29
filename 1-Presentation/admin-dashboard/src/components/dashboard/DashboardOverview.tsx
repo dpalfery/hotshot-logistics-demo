@@ -6,8 +6,12 @@ import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
 import { apiService } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
+import { JobStatusSummary } from '@/types';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
+import { JobStatusCards, JobStatusCardsState } from './JobStatusCards';
+
+const JOB_STATUS_SUMMARY_KEY = ['job-status-summary'];
 
 export function DashboardOverview() {
   const queryClient = useQueryClient();
@@ -22,6 +26,14 @@ export function DashboardOverview() {
   const activeJobsQuery = useQuery({
     queryKey: ['jobs', 'active-count'],
     queryFn: () => apiService.getActiveJobCount(),
+    retry: false,
+  });
+
+  // Not under the 'jobs' key prefix: the server pushes fresh counts on every job change, so a status
+  // update must not also refetch them. They are read again only after a lost connection comes back.
+  const jobStatusSummaryQuery = useQuery({
+    queryKey: JOB_STATUS_SUMMARY_KEY,
+    queryFn: () => apiService.getJobStatusSummary(),
     retry: false,
   });
 
@@ -64,8 +76,20 @@ export function DashboardOverview() {
     const refreshJobs = () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
+    const showSummary = (summary: JobStatusSummary) => {
+      queryClient.setQueryData(JOB_STATUS_SUMMARY_KEY, summary);
+    };
+    const refreshSummary = () => {
+      queryClient.invalidateQueries({ queryKey: JOB_STATUS_SUMMARY_KEY });
+    };
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
+    service.onJobStatusSummaryUpdated(showSummary);
+    service.onReconnected(refreshSummary);
+    return () => {
+      service.offJobStatusUpdated(refreshJobs);
+      service.offJobStatusSummaryUpdated(showSummary);
+      service.offReconnected(refreshSummary);
+    };
   }, [queryClient]);
   const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
 
@@ -73,6 +97,12 @@ export function DashboardOverview() {
     ? { status: 'error' }
     : jobsQuery.data
       ? { status: 'data', jobs: jobsQuery.data.items }
+      : { status: 'loading' };
+
+  const jobStatusCards: JobStatusCardsState = jobStatusSummaryQuery.isError
+    ? { status: 'error' }
+    : jobStatusSummaryQuery.data
+      ? { status: 'data', summary: jobStatusSummaryQuery.data }
       : { status: 'loading' };
 
   return (
@@ -139,6 +169,8 @@ export function DashboardOverview() {
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <JobStatusCards state={jobStatusCards} />
 
             <RecentJobs state={recentJobs} />
 

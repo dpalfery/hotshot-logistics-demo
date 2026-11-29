@@ -23,6 +23,11 @@ namespace HotshotLogistics.Contracts.Services
             SortParameters? sort = null,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        ///     Gets the number of jobs in each status, read from the same stored jobs the jobs list reads.
+        /// </summary>
+        Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default);
+
         Task<Job?> GetJobByIdAsync(string id, CancellationToken cancellationToken = default);
         Task<Job> CreateJobAsync(Job job, CancellationToken cancellationToken = default);
         Task<Job?> UpdateJobAsync(string id, Job jobDetails, CancellationToken cancellationToken = default);

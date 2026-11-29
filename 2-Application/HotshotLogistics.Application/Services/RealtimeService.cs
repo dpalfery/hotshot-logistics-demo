@@ -153,6 +153,24 @@ namespace HotshotLogistics.Application.Services
         }
 
         /// <summary>
+        ///     Broadcast the current job counts by status to every open admin dashboard
+        /// </summary>
+        public async Task BroadcastJobStatusSummary(JobStatusSummaryDto summary)
+        {
+            try
+            {
+                await signalRClient.SendToGroupAsync(RealtimeGroups.Admins, "JobStatusSummaryUpdated", summary);
+
+                logger.LogInformation("Job status summary broadcast: {@Summary}", summary);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error broadcasting the job status summary");
+                throw;
+            }
+        }
+
+        /// <summary>
         ///     Broadcast driver status change to relevant clients
         /// </summary>
         public async Task BroadcastDriverStatusChange(int driverId, DriverStatus status)

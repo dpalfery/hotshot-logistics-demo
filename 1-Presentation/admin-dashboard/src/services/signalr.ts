@@ -1,8 +1,9 @@
 import { HubConnectionBuilder, HubConnection, LogLevel } from '@microsoft/signalr';
-import { LocationUpdate, NotificationMessage } from '@/types';
+import { JobStatusSummary, LocationUpdate, NotificationMessage } from '@/types';
 import { apiService } from './api';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  JOB_STATUS_SUMMARY_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
@@ -22,6 +23,7 @@ function resolveSignalRUrl(): string {
 export class SignalRService {
   private connection: HubConnection | null = null;
   private isConnected = false;
+  private readonly reconnectedHandlers = new Set<() => void>();
 
   async connect(): Promise<void> {
     if (this.connection) {
@@ -36,6 +38,7 @@ export class SignalRService {
       .configureLogging(LogLevel.Information)
       .build();
     this.connection = connection;
+    connection.onreconnected(() => this.reconnectedHandlers.forEach(handler => handler()));
 
     try {
       await connection.start();
@@ -90,6 +93,28 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  // Job counts by status; the server sends the whole summary after every job change
+  onJobStatusSummaryUpdated(callback: (summary: JobStatusSummary) => void): void {
+    if (this.connection) {
+      this.connection.on(JOB_STATUS_SUMMARY_UPDATED_EVENT, callback);
+    }
+  }
+
+  offJobStatusSummaryUpdated(callback: (summary: JobStatusSummary) => void): void {
+    if (this.connection) {
+      this.connection.off(JOB_STATUS_SUMMARY_UPDATED_EVENT, callback);
+    }
+  }
+
+  // Runs after a lost connection comes back, when updates sent in the meantime were missed
+  onReconnected(callback: () => void): void {
+    this.reconnectedHandlers.add(callback);
+  }
+
+  offReconnected(callback: () => void): void {
+    this.reconnectedHandlers.delete(callback);
   }
 
   // Notifications
