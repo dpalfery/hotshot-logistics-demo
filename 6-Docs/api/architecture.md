@@ -6,7 +6,9 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-29
+api-endpoints:
+  - GET /api/Job/status-summary
 code-refs:
   - JobController
   - TestAuthHandler
@@ -61,6 +63,21 @@ Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and com
 Controller request and response types are `sealed record` types with `init` properties under `Models/` (namespace
 `HotshotLogistics.Api.Models`); shared DTOs live in Domain. Persistence uses native ADO.NET. See the
 [data access layer coding standard](../standards/data-access-layer/data-access-layer.standards.md).
+
+`GET /api/Job/status-summary` is authorized by `ManagerOrAdmin` and returns only:
+
+```json
+{
+  "pending": 0,
+  "assigned": 0,
+  "enRoute": 0,
+  "received": 0
+}
+```
+
+`JobStatusSummary` contains the four supported job-status counts and no job records. The repository reads one row
+from `Jobs` with a conditional aggregate, so all four values come from one statement and empty statuses are explicit
+zeroes. The optional repository filter is not exposed by this dashboard endpoint.
 
 ## Error handling
 
@@ -122,9 +139,16 @@ WebSocket cannot set the `Authorization` header, so on this path the JWT bearer 
 On connect the hub adds a caller that satisfies `ManagerOrAdmin` to the `admins` group (`RealtimeGroups.Admins`); other
 authenticated callers stay connected without it. A reconnect is a new connection and is added again.
 
-`JobService` calls `IRealtimeService.BroadcastJobStatusUpdate` once for each of: job created (`Pending`), update that
-changes the status, driver assigned (`Assigned`), and every status update (start, deliver, receive). `RealtimeService`
-sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The change is already saved when it is sent, so
-a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
-by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
-reach the group.
+`JobService` calls `IRealtimeService.BroadcastJobStatusUpdate` after a persisted create, an update that changes status,
+driver assignment, or status update. `RealtimeService` sends `JobStatusUpdated(jobId, status)` to `admins` and to
+`job-{jobId}`.
+
+After those mutations, and after a persisted job deletion, the service reads a fresh `JobStatusSummary` and sends it as
+`JobStatusSummaryUpdated(summary)` to the `admins` group. This is a separate event so existing `JobStatusUpdated`
+consumers retain their job-specific contract; the summary payload has the same `pending`, `assigned`, `enRoute`, and
+`received` fields as the HTTP endpoint. The job mutation is already saved before either event is sent. Broadcast or
+summary-read failures are logged and do not fail the saved request; an admin dashboard reconnect refetches the summary
+to reconcile any event missed.
+
+`ISignalRClientWrapper` finds the typed client method by name through reflection, so `RealtimeBroadcastWireTests` runs
+the real hub context to prove the names and arguments reach the group.
