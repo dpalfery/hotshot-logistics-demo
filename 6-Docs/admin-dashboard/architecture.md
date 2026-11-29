@@ -42,11 +42,12 @@ The **Jobs by status** group shows Pending, Assigned, EnRoute, and Received betw
 Jobs. It uses the same responsive grid and `StatCard` layout as the headline metrics. Counts load and fail as a group,
 independently of the headline metrics and Recent Jobs, and a valid zero displays as `0`, not as a loading or error state.
 
-On startup and after reconnect, the cards attempt to confirm `admins` membership with `SubscribeToJobStatusSummary`
-before reading the [counts endpoint](../api/architecture.md#job-status-summary). The cards still attempt the HTTP read
-if subscription confirmation fails or the initial connection cannot open. A valid `JobStatusSummaryUpdated` push
-replaces all four counts directly, without a REST request per event. An already in-flight HTTP response cannot
-overwrite a newer valid push.
+On startup, the cards give SignalR up to two seconds to confirm `admins` membership with `SubscribeToJobStatusSummary`
+before reading the [counts endpoint](../api/architecture.md#job-status-summary). If realtime stalls or fails, the cards
+load counts over HTTP without waiting further. If startup membership is confirmed after that fallback begins, the
+cards read the counts once more to catch up. After reconnect, the cards confirm membership again before resyncing.
+A valid `JobStatusSummaryUpdated` push replaces all four counts directly without triggering an HTTP request, and
+an already in-flight HTTP response cannot overwrite a newer valid push.
 
 The separate `JobStatusUpdated` event still refreshes the headline job queries and Recent Jobs; it does not refresh the
 status cards. The overview reports when the live connection cannot be opened.
