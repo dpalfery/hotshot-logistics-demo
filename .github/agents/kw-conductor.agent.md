@@ -1,7 +1,6 @@
 ---
 name: kw-conductor
 description: 'Experimental single-agent delivery for this repository: plans a request into 6-Docs/plans, implements it test-first, has docs-dev harvest the plan into the canonical docs, archives the plan, and opens a pull request. Uses the kw-docs and CodeGraph tools before reading files by hand.'
-model: GPT-6.2 Sol (copilot)
 tools: [read, search, edit, execute, todo, agent, 'kw-docs/*', 'codegraph/*']
 agents: ['docs-dev']
 ---
