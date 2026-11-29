@@ -24,6 +24,7 @@ namespace HotshotLogistics.Contracts.Services
             CancellationToken cancellationToken = default);
 
         Task<Job?> GetJobByIdAsync(string id, CancellationToken cancellationToken = default);
+        Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default);
         Task<Job> CreateJobAsync(Job job, CancellationToken cancellationToken = default);
         Task<Job?> UpdateJobAsync(string id, Job jobDetails, CancellationToken cancellationToken = default);
         Task<bool> DeleteJobAsync(string id, CancellationToken cancellationToken = default);

@@ -111,6 +111,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(createdJob.Id, createdJob.Status);
+            await BroadcastStatusSummaryAsync(createdJob.Id, cancellationToken);
 
             _logger.LogInformation("Job created successfully with ID: {JobId}", createdJob.Id);
             return createdJob;
@@ -120,6 +121,12 @@ namespace HotshotLogistics.Application.Services
         public Task<Job?> GetJobByIdAsync(string id, CancellationToken cancellationToken = default)
         {
             return _jobRepository.GetJobByIdAsync(id, cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            return _jobRepository.GetStatusSummaryAsync(null, cancellationToken);
         }
 
         /// <inheritdoc />
@@ -166,6 +173,7 @@ namespace HotshotLogistics.Application.Services
             if (updatedJob != null && updatedJob.Status != previousStatus)
             {
                 await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                await BroadcastStatusSummaryAsync(updatedJob.Id, cancellationToken);
             }
 
             _logger.LogInformation("Job updated successfully with ID: {JobId}", id);
@@ -195,6 +203,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastStatusSummaryAsync(id, cancellationToken);
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -227,6 +236,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             // Update job with driver assignment
+            JobStatus previousStatus = job.Status;
             job.AssignedDriverId = driverId;
             job.Status = JobStatus.Assigned;
             job.UpdatedAt = DateTime.UtcNow;
@@ -238,6 +248,10 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            if (updatedJob.Status != previousStatus)
+            {
+                await BroadcastStatusSummaryAsync(updatedJob.Id, cancellationToken);
+            }
 
             // Send notification to driver
             try
@@ -294,6 +308,10 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            if (updatedJob.Status != previousStatus)
+            {
+                await BroadcastStatusSummaryAsync(updatedJob.Id, cancellationToken);
+            }
 
             // Send notifications for status changes
             try
@@ -710,6 +728,22 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+        }
+
+        private async Task BroadcastStatusSummaryAsync(string jobId, CancellationToken cancellationToken)
+        {
+            try
+            {
+                JobStatusSummaryDto? counts = await _jobRepository.GetStatusSummaryAsync(null, cancellationToken);
+                if (counts is not null)
+                {
+                    await _realtimeService.BroadcastJobStatusCounts(counts);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast job status counts after updating job {JobId}", jobId);
             }
         }
 

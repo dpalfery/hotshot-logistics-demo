@@ -635,6 +635,38 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         /// <summary>
+        ///     Tests that GetJobStatusSummary returns all four status counts mapped from the job service.
+        /// </summary>
+        /// <returns>A task representing the asynchronous test.</returns>
+        [Fact]
+        public async Task GetJobStatusSummary_ReturnsOkWithMappedCounts()
+        {
+            // Arrange
+            JobStatusSummaryDto summary = new()
+            {
+                Pending = 5,
+                Assigned = 3,
+                EnRoute = 0,
+                Received = 11,
+            };
+            _mockJobService.Setup(s => s.GetJobStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(summary);
+
+            // Act
+            ActionResult<HotshotLogistics.Api.Models.JobStatusSummaryResponse> result =
+                await _controller.GetJobStatusSummary();
+
+            // Assert
+            OkObjectResult okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            HotshotLogistics.Api.Models.JobStatusSummaryResponse payload =
+                okResult.Value.Should().BeOfType<HotshotLogistics.Api.Models.JobStatusSummaryResponse>().Subject;
+            payload.Pending.Should().Be(5);
+            payload.Assigned.Should().Be(3);
+            payload.EnRoute.Should().Be(0);
+            payload.Received.Should().Be(11);
+        }
+
+        /// <summary>
         ///     Creates a test job for testing purposes.
         /// </summary>
         /// <param name="id">The job ID.</param>

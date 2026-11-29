@@ -18,6 +18,8 @@ export interface SignalRMock {
   socketUrls(): string[];
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
+  /** Abruptly close the current open WebSocket so SignalR's automatic reconnect runs. */
+  dropConnection(): void;
 }
 
 /**
@@ -28,6 +30,7 @@ export interface SignalRMock {
 export async function mockSignalR(page: Page): Promise<SignalRMock> {
   const sockets: MockSocket[] = [];
   const negotiateAuthorizations: (string | undefined)[] = [];
+  let negotiateCount = 0;
 
   await page.route('**/realtime/negotiate**', async route => {
     // The client sends credentials, so CORS needs the exact origin rather than a wildcard
@@ -41,6 +44,7 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
       await route.fulfill({ status: 204, headers });
       return;
     }
+    negotiateCount += 1;
     negotiateAuthorizations.push(route.request().headers()['authorization']);
     await route.fulfill({
       status: 200,
@@ -48,8 +52,8 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
       contentType: 'application/json',
       body: JSON.stringify({
         negotiateVersion: 1,
-        connectionId: 'test-connection',
-        connectionToken: 'test-token',
+        connectionId: `test-connection-${negotiateCount}`,
+        connectionToken: `test-token-${negotiateCount}`,
         availableTransports: [{ transport: 'WebSockets', transferFormats: ['Text', 'Binary'] }],
       }),
     });
@@ -83,6 +87,14 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
         throw new Error(`No open SignalR connection to invoke ${target} on`);
       }
       socket.route.send(JSON.stringify({ type: 1, target, arguments: args }) + RECORD_SEPARATOR);
+    },
+    dropConnection() {
+      const socket = open().at(-1);
+      if (!socket) {
+        throw new Error('No open SignalR connection to drop');
+      }
+      socket.closed = true;
+      void socket.route.close({ code: 1011, reason: 'Simulated network drop' });
     },
   };
 }

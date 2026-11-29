@@ -40,6 +40,11 @@ namespace HotshotLogistics.Application.Authorization
         public const string ManagerOrDriver = "ManagerOrDriver";
 
         /// <summary>
+        ///     Policy name for Admin, Manager, or Driver operational roles.
+        /// </summary>
+        public const string ManagerAdminOrDriver = "ManagerAdminOrDriver";
+
+        /// <summary>
         ///     Policy name for resource-based access to own resources.
         /// </summary>
         public const string OwnResource = "OwnResource";
