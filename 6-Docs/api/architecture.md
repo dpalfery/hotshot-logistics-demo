@@ -6,9 +6,14 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-29
 code-refs:
   - JobController
+  - JobStatusSummaryDto
+  - JobRepository
+  - RealtimeHub
+  - RealtimeService
+  - JobService
   - TestAuthHandler
   - DomainExceptionHandler
   - CorrelationIdMiddleware
@@ -61,6 +66,12 @@ Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and com
 Controller request and response types are `sealed record` types with `init` properties under `Models/` (namespace
 `HotshotLogistics.Api.Models`); shared DTOs live in Domain. Persistence uses native ADO.NET. See the
 [data access layer coding standard](../standards/data-access-layer/data-access-layer.standards.md).
+
+## Job status summary
+
+`GET /api/job/status-summary` (`JobController.GetJobStatusSummary`) returns `200 OK` with `JobStatusSummaryDto` (`HotshotLogistics.Domain.DTOs`), a `sealed record` with `init` `int` properties `Pending`, `Assigned`, `EnRoute`, and `Received` (each defaulting to `0`). The endpoint is decorated with `[Authorize]`—rather than `ManagerOrAdmin`—so any authenticated client (dashboard, reporting, driver app) can retrieve all four counts in a single fixed-size request under `/api/job` without shadowing `{id}`.
+
+`JobController.GetJobStatusSummary` delegates to `IJobRepository.GetJobStatusSummaryAsync(CancellationToken)`. `JobRepository.GetJobStatusSummaryAsync` executes a single `SELECT Status, COUNT(*) AS JobCount FROM Jobs GROUP BY Status` query via `ISqlConnectionFactory` (returning at most four rows at one statement-level snapshot, with no separate counter table) and maps each `JobStatus` enum value into `JobStatusSummaryDto`, defaulting any absent status to `0`.
 
 ## Error handling
 
@@ -128,3 +139,5 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+For admin dashboard status cards, `IRealtimeHubClient` / `IRealtimeHub` also declares `JobStatusCountsUpdated(JobStatusSummaryDto summary)`, and `IRealtimeService` / `RealtimeService` exposes `BroadcastJobStatusCountsUpdate(JobStatusSummaryDto summary)` targeting `RealtimeGroups.Admins`. After `CreateJobAsync`, `UpdateJobAsync` (when status changes), `AssignDriverAsync`, `UpdateJobStatusAsync`, and `DeleteJobAsync`, `JobService` queries `IJobRepository.GetJobStatusSummaryAsync` and calls `BroadcastJobStatusCountsUpdate` (logging a warning on failure without failing the request). Pushing the full `JobStatusSummaryDto` lets open dashboards update their cards directly without re-requesting `/api/job/status-summary`, while preserving `JobStatusUpdated` for existing consumers.
