@@ -6,7 +6,7 @@ status: current
 component: admin-dashboard
 source-root: 1-Presentation/admin-dashboard
 owner: unassigned
-last-reviewed: 2026-11-19
+last-reviewed: 2026-11-28
 code-refs:
   - JobsManagement
 ---
@@ -31,6 +31,13 @@ flowchart LR
 ```
 
 TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR connects to the API `/realtime` hub for live updates: `useRealtimeSubscription` (`src/lib`) opens the connection while a view is mounted and registers its handlers, and the event names live in `src/services/signalr-events.ts`. The hub refuses anonymous clients, so the client sends the same token as the API calls (`accessTokenFactory`). The server sends `JobStatusUpdated` to the `admins` group, which the hub adds managers and admins to when they connect; the overview refetches its job queries on it, and says so when the connection cannot be opened.
+
+The overview shows Pending, Assigned, EnRoute, and Received between the headline metrics and Recent Jobs. It loads the
+[job status summary](../api/architecture.md#job-status-summary) independently of the other queries. The group distinguishes
+loading and failure from zero. On `JobStatusSummaryUpdated` it replaces all four counts together without refetching;
+an in-flight HTTP response cannot overwrite a live snapshot. After SignalR reconnects and confirms group membership,
+the overview fetches a fresh summary to recover any missed updates. The headline metrics and Recent Jobs retain their
+existing `JobStatusUpdated` behavior.
 
 ## Components and interfaces
 

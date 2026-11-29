@@ -16,6 +16,18 @@ function unexpectedResponse(endpoint: string): Error {
   return new Error(`Unexpected response shape from ${endpoint}`);
 }
 
+export interface JobStatusSummary {
+  pending: number;
+  assigned: number;
+  enRoute: number;
+  received: number;
+}
+
+export function isJobStatusSummary(value: unknown): value is JobStatusSummary {
+  return isRecord(value) && [value.pending, value.assigned, value.enRoute, value.received]
+    .every(count => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0);
+}
+
 // The API sends JobStatus as its number, in the order of the server enum
 const JOB_STATUS_BY_NUMBER: readonly JobStatus[] = [
   JobStatus.Pending,
@@ -215,6 +227,13 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusSummary(signal: AbortSignal): Promise<JobStatusSummary> {
+    const endpoint = '/job/status-summary';
+    const summary = await this.request<unknown>(endpoint, { signal });
+    if (!isJobStatusSummary(summary)) throw unexpectedResponse(endpoint);
+    return summary;
   }
 
   async getJobById(id: string): Promise<Job> {

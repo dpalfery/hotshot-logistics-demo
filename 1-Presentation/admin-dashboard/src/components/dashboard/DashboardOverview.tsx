@@ -2,12 +2,21 @@
 
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ClipboardList, Hourglass, Inbox, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
-import { apiService } from '@/services/api';
+import { apiService, isJobStatusSummary } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
+
+const jobStatusSummaryKey = ['job-status-summary'] as const;
+const statusCards = [
+  { key: 'pending', label: 'Pending', Icon: Hourglass, color: 'bg-[#3B82F6]' },
+  { key: 'assigned', label: 'Assigned', Icon: ClipboardList, color: 'bg-[#0EA5E9]' },
+  { key: 'enRoute', label: 'EnRoute', Icon: Truck, color: 'bg-[#0284C7]' },
+  { key: 'received', label: 'Received', Icon: Inbox, color: 'bg-[#0369A1]' },
+] as const;
 
 export function DashboardOverview() {
   const queryClient = useQueryClient();
@@ -60,14 +69,41 @@ export function DashboardOverview() {
   ].filter(name => name !== null);
 
   // A job status update changes the totals and the recent jobs; refetch every job query (they share the 'jobs' key prefix)
-  const subscribeToJobUpdates = useCallback((service: SignalRService) => {
+  const subscribeToJobUpdates = useCallback(async (service: SignalRService) => {
     const refreshJobs = () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
+    await service.confirmDashboardSubscription();
     service.onJobStatusUpdated(refreshJobs);
     return () => service.offJobStatusUpdated(refreshJobs);
   }, [queryClient]);
-  const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
+  const subscribeToSummary = useCallback((service: SignalRService) => {
+    const query = { queryKey: jobStatusSummaryKey };
+    return service.subscribeToJobStatusSummary(summary => {
+      if (!isJobStatusSummary(summary)) {
+        console.error('Unexpected job status summary from SignalR');
+        return;
+      }
+      // Cancel any HTTP response in flight before applying this newer snapshot.
+      void queryClient.cancelQueries(query);
+      queryClient.setQueryData(jobStatusSummaryKey, summary);
+    }, () => {
+      void service.confirmDashboardSubscription()
+        .then(() => queryClient.cancelQueries(query))
+        .then(() => queryClient.refetchQueries({ ...query, type: 'active' }))
+        .catch(error => console.error('Failed to resume job status summary updates:', error));
+    });
+  }, [queryClient]);
+  const realtimeState = useRealtimeSubscription(subscribeToJobUpdates, subscribeToSummary);
+  const jobStatusSummary = useQuery({
+    queryKey: jobStatusSummaryKey,
+    queryFn: ({ signal }) => apiService.getJobStatusSummary(signal),
+    enabled: realtimeState !== 'connecting',
+    networkMode: 'always',
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
@@ -121,7 +157,7 @@ export function DashboardOverview() {
               <p className="text-gray-600">Welcome to Hotshot Logistics Admin Dashboard</p>
             </div>
 
-            {liveUpdatesFailed && (
+            {realtimeState === 'failed' && (
               <p role="alert" className="text-sm text-red-600">
                 Live updates are unavailable: the connection to the server failed.
               </p>
@@ -139,6 +175,22 @@ export function DashboardOverview() {
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <section aria-label="Job status counts" aria-busy={jobStatusSummary.isPending}>
+              {jobStatusSummary.isError && <p role="alert" className="sr-only">Error loading job status counts</p>}
+              <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {statusCards.map(({ key, label, Icon, color }) => (
+                  <StatCard
+                    key={key}
+                    label={label}
+                    icon={<Icon aria-hidden="true" className="h-4 w-4 text-white" />}
+                    iconClassName={color}
+                    testId={`job-status-count-${key}`}
+                    stat={statFor(jobStatusSummary, summary => summary[key])}
+                  />
+                ))}
+              </dl>
+            </section>
 
             <RecentJobs state={recentJobs} />
 

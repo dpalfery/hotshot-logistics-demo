@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-28
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,16 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status summary
+
+`GET /api/job/status-summary` returns HTTP 200 with a JSON object containing exactly four integer counts:
+`pending`, `assigned`, `enRoute`, and `received`. Admin, Manager, and Driver clients can call it directly; anonymous
+requests receive 401 and callers without an allowed role receive 403. The action is included in the job OpenAPI contract.
+
+The counts are unfiltered and represent one consistent read of the same SQL Server `Jobs` table as `GET /api/job`.
+They sum to the total jobs at that point. Missing statuses return `0`, including all four fields in an empty table.
+The response contains no job records, pagination, or other fields; its shape does not grow with the number of jobs.
 
 ## Data models
 
@@ -128,3 +138,10 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+Separately, `JobStatusSummaryUpdated(summary)` sends the complete [job status summary](#job-status-summary) to `admins`
+after a successful job creation, deletion, assignment, or edit that can change the stored status. Snapshots are read from
+SQL after the write commits and read/send pairs are serialized within the API process. Failures are logged without
+failing a committed write. `ConfirmDashboardSubscription` acknowledges that the caller has joined `admins` before it
+reads the HTTP summary on initial connection or recovery. Delivery uses the existing in-process SignalR group; multiple
+independent API instances would need shared SignalR routing to reach dashboards connected to every instance.

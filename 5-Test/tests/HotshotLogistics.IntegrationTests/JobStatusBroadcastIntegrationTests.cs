@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HotshotLogistics.Application.Hubs;
 using HotshotLogistics.Contracts.Hubs;
+using HotshotLogistics.Contracts.Services;
 using HotshotLogistics.Core.Enums;
 using HotshotLogistics.Domain.DTOs;
 using HotshotLogistics.Domain.Entities;
@@ -14,7 +16,7 @@ namespace HotshotLogistics.IntegrationTests
 {
     /// <summary>
     ///     Every API call that changes a job's status sends <c>JobStatusUpdated</c> to the admin dashboard group
-    ///     once, through the real controller, service and database. Only the final SignalR send is faked.
+    ///     once through the real controller, service and database, with outbound deliveries replaced by test doubles.
     /// </summary>
     [Collection(DatabaseCollection.Name)]
     public class JobStatusBroadcastIntegrationTests : IntegrationTestBase
@@ -27,7 +29,10 @@ namespace HotshotLogistics.IntegrationTests
         public JobStatusBroadcastIntegrationTests(CustomWebApplicationFactory<Program> factory) : base(factory)
         {
             _client = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-                services.AddScoped<ISignalRClientWrapper>(_ => _signalR))).CreateClient();
+            {
+                services.AddScoped<ISignalRClientWrapper>(_ => _signalR);
+                services.AddSingleton<ICommunicationServiceFactory, TestCommunicationServiceFactory>();
+            })).CreateClient();
             _client.DefaultRequestHeaders.Authorization = new("Test");
         }
 
@@ -90,6 +95,63 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Empty(_signalR.GroupSends);
         }
 
+        [Fact]
+        public async Task StatusSummary_MatchesStoredJobsAndPublishedSnapshotAfterStatusChange()
+        {
+            using HttpClient client = Factory.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new("Test");
+            JobStatusSummary baseline = await ReadSummaryAsync(client);
+            Job job = await CreateJobAsync("sum-p");
+            Job assignedJob = await CreateJobAsync("sum-a");
+            using HttpResponseMessage assign = await PutStatusAsync(assignedJob.Id, JobStatus.Assigned);
+            assign.EnsureSuccessStatusCode();
+
+            JobStatusSummary before = await ReadSummaryAsync(client, role: "Driver");
+            Assert.Equal(baseline with { Pending = baseline.Pending + 1, Assigned = baseline.Assigned + 1 }, before);
+            PagedResult<Job>? page = await client.GetFromJsonAsync<PagedResult<Job>>("/api/job?pageSize=1");
+            Assert.NotNull(page);
+            Assert.Equal(page.TotalCount, before.Pending + before.Assigned + before.EnRoute + before.Received);
+
+            _signalR.Clear();
+            using HttpResponseMessage change = await PutStatusAsync(job.Id, JobStatus.Received);
+            change.EnsureSuccessStatusCode();
+
+            JobStatusSummary committed = await ReadSummaryAsync(client);
+            Assert.Equal(before with { Pending = before.Pending - 1, Received = before.Received + 1 }, committed);
+            Assert.Equal(committed, PublishedSummary());
+        }
+
+        [Theory]
+        [InlineData(null, HttpStatusCode.Unauthorized)]
+        [InlineData("Customer", HttpStatusCode.Forbidden)]
+        public async Task StatusSummary_RejectsUnauthorizedClients(string? role, HttpStatusCode expected)
+        {
+            using HttpClient client = Factory.CreateClient();
+            if (role != null)
+            {
+                client.DefaultRequestHeaders.Authorization = new("Test");
+                client.DefaultRequestHeaders.Add("X-Test-Role", role);
+            }
+
+            using HttpResponseMessage response = await client.GetAsync("/api/job/status-summary");
+            Assert.Equal(expected, response.StatusCode);
+        }
+
+        private static async Task<JobStatusSummary> ReadSummaryAsync(HttpClient client, string role = "Admin")
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, "/api/job/status-summary");
+            request.Headers.Add("X-Test-Role", role);
+            using HttpResponseMessage response = await client.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            using JsonDocument body = await response.Content.ReadFromJsonAsync<JsonDocument>()
+                ?? throw new InvalidOperationException("Missing summary response.");
+            JsonElement counts = body.RootElement;
+            Assert.Equal(new[] { "assigned", "enRoute", "pending", "received" },
+                counts.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+            return new JobStatusSummary(counts.GetProperty("pending").GetInt64(), counts.GetProperty("assigned").GetInt64(),
+                counts.GetProperty("enRoute").GetInt64(), counts.GetProperty("received").GetInt64());
+        }
+
         private async Task<HttpResponseMessage> PutStatusAsync(string jobId, JobStatus status)
         {
             // Changing a status needs the manager or driver role; the default test identity is an admin
@@ -103,9 +165,17 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
-            Assert.Equal(s_jobStatusUpdated, send.Method);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(new object[] { jobId, status }, send.Args);
+            PublishedSummary();
+        }
+
+        private JobStatusSummary PublishedSummary()
+        {
+            GroupSend summary = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == "JobStatusSummaryUpdated");
+            return Assert.IsType<JobStatusSummary>(Assert.Single(summary.Args));
         }
 
         private async Task<int> CreateDriverAsync()
@@ -202,6 +272,17 @@ namespace HotshotLogistics.IntegrationTests
             }
 
             base.Dispose(disposing);
+        }
+
+        private sealed class TestCommunicationServiceFactory : ICommunicationServiceFactory
+        {
+            public ICommunicationService GetService(string type) => new TestCommunicationService(type);
+
+            private sealed record TestCommunicationService(string Type) : ICommunicationService
+            {
+                public Task<bool> SendAsync(CommunicationMessage message, CancellationToken cancellationToken = default)
+                    => Task.FromResult(true);
+            }
         }
     }
 

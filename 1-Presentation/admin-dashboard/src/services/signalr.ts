@@ -3,12 +3,14 @@ import { LocationUpdate, NotificationMessage } from '@/types';
 import { apiService } from './api';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  JOB_STATUS_SUMMARY_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
 } from './signalr-events';
 
 const SIGNALR_URL = resolveSignalRUrl();
+const reconnectDelays = [0, 2000, 10000, 30000];
 
 function resolveSignalRUrl(): string {
   const configured = (process.env.NEXT_PUBLIC_SIGNALR_URL || 'https://localhost:5001/realtime').trim();
@@ -21,33 +23,51 @@ function resolveSignalRUrl(): string {
 
 export class SignalRService {
   private connection: HubConnection | null = null;
+  private starting: Promise<void> | null = null;
   private isConnected = false;
+  private summarySubscribers = new Set<{ update: (summary: unknown) => void; reconnect: () => void }>();
 
   async connect(): Promise<void> {
     if (this.connection) {
-      return;
+      return this.starting ?? undefined;
     }
 
     const connection = new HubConnectionBuilder()
       // The hub refuses anonymous connections. The client sends this token as the Authorization header on
       // negotiate and as the access_token query value on the WebSocket, which cannot set headers.
       .withUrl(SIGNALR_URL, { accessTokenFactory: async () => (await apiService.getAuthToken()) ?? '' })
-      .withAutomaticReconnect()
+      .withAutomaticReconnect({
+        nextRetryDelayInMilliseconds: ({ previousRetryCount }) =>
+          reconnectDelays[Math.min(previousRetryCount, reconnectDelays.length - 1)],
+      })
       .configureLogging(LogLevel.Information)
       .build();
+    connection.on(JOB_STATUS_SUMMARY_UPDATED_EVENT, (summary: unknown) => {
+      if (this.connection === connection) {
+        this.summarySubscribers.forEach(({ update }) => update(summary));
+      }
+    });
+    connection.onreconnected(() => {
+      if (this.connection === connection) {
+        this.summarySubscribers.forEach(({ reconnect }) => reconnect());
+      }
+    });
     this.connection = connection;
+    this.starting = connection.start();
 
     try {
-      await connection.start();
+      await this.starting;
     } catch (error) {
       // A connection that disconnect() replaced or removed while it was starting is not a failure
       if (this.connection === connection) {
         this.connection = null;
+        this.starting = null;
       }
       throw error;
     }
 
     if (this.connection === connection) {
+      this.starting = null;
       this.isConnected = true;
     }
   }
@@ -62,6 +82,7 @@ export class SignalRService {
     // StrictMode mounts, unmounts and mounts again) builds a new connection instead of
     // returning early and then losing it when this stop completes.
     this.connection = null;
+    this.starting = null;
     this.isConnected = false;
     await connection.stop();
   }
@@ -90,6 +111,19 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  subscribeToJobStatusSummary(update: (summary: unknown) => void, reconnect: () => void): () => void {
+    const subscriber = { update, reconnect };
+    this.summarySubscribers.add(subscriber);
+    return () => this.summarySubscribers.delete(subscriber);
+  }
+
+  async confirmDashboardSubscription(): Promise<void> {
+    const connection = this.connection;
+    if (!connection) throw new Error('No SignalR connection to confirm');
+    await connection.invoke('ConfirmDashboardSubscription');
+    if (this.connection !== connection) throw new Error('SignalR connection changed during confirmation');
   }
 
   // Notifications

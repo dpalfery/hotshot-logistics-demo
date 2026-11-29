@@ -49,6 +49,17 @@ namespace HotshotLogistics.Api.Controllers
             _jobValidator = jobValidator ?? throw new ArgumentNullException(nameof(jobValidator));
         }
 
+        /// <summary>Gets the counts of Pending, Assigned, EnRoute, and Received jobs in one consistent read.</summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>Four counts, including zeros, with no job records.</returns>
+        [HttpGet("status-summary")]
+        [Authorize(Roles = "Admin,Manager,Driver")]
+        [ProducesResponseType(typeof(JobStatusSummary), StatusCodes.Status200OK)]
+        public async Task<ActionResult<JobStatusSummary>> GetStatusSummary(CancellationToken cancellationToken)
+        {
+            return Ok(await _jobRepository.GetStatusSummaryAsync(cancellationToken));
+        }
+
         /// <summary>
         ///     Gets all jobs with optional filtering and pagination.
         /// </summary>

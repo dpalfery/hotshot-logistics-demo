@@ -18,6 +18,8 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_summaryBroadcastGate = new(1, 1);
+
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -94,6 +96,7 @@ namespace HotshotLogistics.Application.Services
             job.Tracking.IsActive = false;
 
             Job createdJob = await _jobRepository.CreateJobAsync(job, cancellationToken);
+            await BroadcastStatusSummaryAsync();
 
             // Send notification for job creation
             try
@@ -163,9 +166,15 @@ namespace HotshotLogistics.Application.Services
             jobDetails.UpdatedAt = DateTime.UtcNow;
             Job? updatedJob = await _jobRepository.UpdateJobAsync(id, jobDetails, cancellationToken);
 
-            if (updatedJob != null && updatedJob.Status != previousStatus)
+            if (updatedJob != null)
             {
-                await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                if (updatedJob.Status != previousStatus)
+                {
+                    await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                }
+
+                // A concurrent edit can change the stored status after we read previousStatus.
+                await BroadcastStatusSummaryAsync();
             }
 
             _logger.LogInformation("Job updated successfully with ID: {JobId}", id);
@@ -195,6 +204,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastStatusSummaryAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -238,6 +248,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            await BroadcastStatusSummaryAsync();
 
             // Send notification to driver
             try
@@ -263,6 +274,11 @@ namespace HotshotLogistics.Application.Services
             CancellationToken cancellationToken = default)
         {
             _logger.LogInformation("Updating job {JobId} status to {Status}", jobId, status);
+
+            if (!Enum.IsDefined(status))
+            {
+                throw new ArgumentOutOfRangeException(nameof(status), status, "Invalid job status.");
+            }
 
             Job? job = await _jobRepository.GetJobByIdAsync(jobId, cancellationToken);
             if (job == null)
@@ -294,6 +310,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            await BroadcastStatusSummaryAsync();
 
             // Send notifications for status changes
             try
@@ -710,6 +727,26 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+        }
+
+        private async Task BroadcastStatusSummaryAsync()
+        {
+            // Read and send in order across requests so an older snapshot cannot overtake a newer one.
+            await s_summaryBroadcastGate.WaitAsync();
+            try
+            {
+                JobStatusSummary summary = await _jobRepository.GetStatusSummaryAsync();
+                await _realtimeService.BroadcastJobStatusSummaryUpdate(summary);
+            }
+            catch (Exception ex)
+            {
+                // This is a post-commit notification; a delivery failure must not fail the mutation.
+                _logger.LogWarning(ex, "Failed to broadcast the job status summary");
+            }
+            finally
+            {
+                s_summaryBroadcastGate.Release();
             }
         }
 
