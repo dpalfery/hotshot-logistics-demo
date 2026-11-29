@@ -3,9 +3,11 @@ import { LocationUpdate, NotificationMessage } from '@/types';
 import { apiService } from './api';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  JOB_STATUS_COUNTS_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
+  SUBSCRIBE_TO_JOB_STATUS_COUNTS_METHOD,
 } from './signalr-events';
 
 const SIGNALR_URL = resolveSignalRUrl();
@@ -22,6 +24,7 @@ function resolveSignalRUrl(): string {
 export class SignalRService {
   private connection: HubConnection | null = null;
   private isConnected = false;
+  private reconnectHandlers = new Set<() => void>();
 
   async connect(): Promise<void> {
     if (this.connection) {
@@ -32,10 +35,19 @@ export class SignalRService {
       // The hub refuses anonymous connections. The client sends this token as the Authorization header on
       // negotiate and as the access_token query value on the WebSocket, which cannot set headers.
       .withUrl(SIGNALR_URL, { accessTokenFactory: async () => (await apiService.getAuthToken()) ?? '' })
-      .withAutomaticReconnect()
+      .withAutomaticReconnect({ nextRetryDelayInMilliseconds: ({ previousRetryCount }) =>
+        [0, 2000, 10000][previousRetryCount] ?? 30000 })
       .configureLogging(LogLevel.Information)
       .build();
     this.connection = connection;
+    connection.onreconnecting(() => {
+      if (this.connection === connection) this.isConnected = false;
+    });
+    connection.onreconnected(() => {
+      if (this.connection !== connection) return;
+      this.isConnected = true;
+      this.reconnectHandlers.forEach(handler => handler());
+    });
 
     try {
       await connection.start();
@@ -90,6 +102,22 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  onJobStatusCountsUpdated(callback: (counts: unknown) => void): () => void {
+    const connection = this.connection;
+    connection?.on(JOB_STATUS_COUNTS_UPDATED_EVENT, callback);
+    return () => connection?.off(JOB_STATUS_COUNTS_UPDATED_EVENT, callback);
+  }
+
+  async subscribeToJobStatusCounts(): Promise<void> {
+    if (!this.connection) throw new Error('SignalR is not connected');
+    await this.connection.invoke(SUBSCRIBE_TO_JOB_STATUS_COUNTS_METHOD);
+  }
+
+  onReconnected(callback: () => void): () => void {
+    this.reconnectHandlers.add(callback);
+    return () => { this.reconnectHandlers.delete(callback); };
   }
 
   // Notifications

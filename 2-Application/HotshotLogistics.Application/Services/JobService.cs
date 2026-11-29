@@ -18,6 +18,8 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_statusCountsBroadcast = new(1, 1);
+
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -144,6 +146,7 @@ namespace HotshotLogistics.Application.Services
         /// <inheritdoc />
         public async Task<Job?> UpdateJobAsync(string id, Job jobDetails, CancellationToken cancellationToken = default)
         {
+            ValidateStatus(jobDetails.Status);
             _logger.LogInformation("Updating job with ID: {JobId}", id);
 
             Job? existingJob = await _jobRepository.GetJobByIdAsync(id, cancellationToken);
@@ -163,9 +166,16 @@ namespace HotshotLogistics.Application.Services
             jobDetails.UpdatedAt = DateTime.UtcNow;
             Job? updatedJob = await _jobRepository.UpdateJobAsync(id, jobDetails, cancellationToken);
 
-            if (updatedJob != null && updatedJob.Status != previousStatus)
+            if (updatedJob != null)
             {
-                await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                if (updatedJob.Status != previousStatus)
+                {
+                    await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                }
+                else
+                {
+                    await BroadcastStatusCountsAsync();
+                }
             }
 
             _logger.LogInformation("Job updated successfully with ID: {JobId}", id);
@@ -195,6 +205,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastStatusCountsAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -262,6 +273,7 @@ namespace HotshotLogistics.Application.Services
         public async Task<Job> UpdateJobStatusAsync(string jobId, JobStatus status,
             CancellationToken cancellationToken = default)
         {
+            ValidateStatus(status);
             _logger.LogInformation("Updating job {JobId} status to {Status}", jobId, status);
 
             Job? job = await _jobRepository.GetJobByIdAsync(jobId, cancellationToken);
@@ -710,6 +722,35 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastStatusCountsAsync();
+        }
+
+        private static void ValidateStatus(JobStatus status)
+        {
+            if (!Enum.IsDefined(status))
+            {
+                throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown job status.");
+            }
+        }
+
+        private async Task BroadcastStatusCountsAsync()
+        {
+            // Read and send in order across requests so a late broadcast cannot deliver an older snapshot.
+            await s_statusCountsBroadcast.WaitAsync();
+            try
+            {
+                JobStatusCounts counts = await _jobRepository.GetJobStatusCountsAsync();
+                await _realtimeService.BroadcastJobStatusCountsUpdate(counts);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast job status counts after saving a job change");
+            }
+            finally
+            {
+                s_statusCountsBroadcast.Release();
             }
         }
 

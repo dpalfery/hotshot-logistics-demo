@@ -1,16 +1,30 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ClipboardList, Hourglass, Inbox, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
-import { apiService } from '@/services/api';
+import { apiService, parseJobStatusCounts } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
+import { JOB_STATUS_COUNTS_UPDATED_EVENT } from '@/services/signalr-events';
+import { JobStatus } from '@/types';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
 
+const statusCountsKey = ['job-status-counts'] as const;
+const statsGrid = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6';
+const statusCards = [
+  { label: JobStatus.Pending, key: 'pending', Icon: Hourglass, color: 'bg-[#3B82F6]' },
+  { label: JobStatus.Assigned, key: 'assigned', Icon: ClipboardList, color: 'bg-[#0EA5E9]' },
+  { label: JobStatus.EnRoute, key: 'enRoute', Icon: Truck, color: 'bg-[#0284C7]' },
+  { label: JobStatus.Received, key: 'received', Icon: Inbox, color: 'bg-[#0369A1]' },
+] as const;
+
 export function DashboardOverview() {
   const queryClient = useQueryClient();
+  const [statusCountsReady, setStatusCountsReady] = useState(false);
+  const [statusSubscriptionFailed, setStatusSubscriptionFailed] = useState(false);
 
   const jobsQuery = useQuery({
     queryKey: ['jobs'],
@@ -59,15 +73,62 @@ export function DashboardOverview() {
     invoicesQuery.isError ? 'invoices' : null,
   ].filter(name => name !== null);
 
-  // A job status update changes the totals and the recent jobs; refetch every job query (they share the 'jobs' key prefix)
+  // Keep the existing headline and recent-job refresh separate from pushed status counts.
   const subscribeToJobUpdates = useCallback((service: SignalRService) => {
+    let active = true;
     const refreshJobs = () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
+
+    const offCounts = service.onJobStatusCountsUpdated(payload => {
+      try {
+        const counts = parseJobStatusCounts(payload, JOB_STATUS_COUNTS_UPDATED_EVENT);
+        // A pushed snapshot takes precedence over an HTTP read still in flight.
+        void queryClient.cancelQueries({ queryKey: statusCountsKey });
+        queryClient.setQueryData(statusCountsKey, counts);
+      } catch (error) {
+        console.error('Invalid job status counts update:', error);
+      }
+    });
+
+    const subscribeThenRead = async (reconnected: boolean) => {
+      try {
+        await service.subscribeToJobStatusCounts();
+        if (active) setStatusSubscriptionFailed(false);
+      } catch (error) {
+        if (!active) return;
+        console.error('Failed to subscribe to job status counts:', error);
+        setStatusSubscriptionFailed(true);
+      }
+      if (!active) return;
+      setStatusCountsReady(true);
+      if (reconnected) {
+        await queryClient.cancelQueries({ queryKey: statusCountsKey });
+        if (active) await queryClient.refetchQueries({ queryKey: statusCountsKey });
+      }
+    };
+
+    const offReconnect = service.onReconnected(() => { void subscribeThenRead(true); });
+    void subscribeThenRead(false);
+    return () => {
+      active = false;
+      service.offJobStatusUpdated(refreshJobs);
+      offCounts();
+      offReconnect();
+    };
   }, [queryClient]);
   const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
+
+  const statusCountsQuery = useQuery({
+    queryKey: statusCountsKey,
+    queryFn: ({ signal }) => apiService.getJobStatusCounts(signal),
+    enabled: statusCountsReady || liveUpdatesFailed,
+    retry: false,
+    networkMode: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
@@ -121,7 +182,7 @@ export function DashboardOverview() {
               <p className="text-gray-600">Welcome to Hotshot Logistics Admin Dashboard</p>
             </div>
 
-            {liveUpdatesFailed && (
+            {(liveUpdatesFailed || statusSubscriptionFailed) && (
               <p role="alert" className="text-sm text-red-600">
                 Live updates are unavailable: the connection to the server failed.
               </p>
@@ -133,12 +194,30 @@ export function DashboardOverview() {
                 Error loading statistics ({failedStatistics.join(', ')})
               </p>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" data-testid="stats-container">
-              <StatCard label="Total Jobs" initial="J" iconClassName="bg-blue-500" testId="metric-total-jobs" stat={totalJobs} />
-              <StatCard label="Active Jobs" initial="A" iconClassName="bg-green-500" testId="metric-active-jobs" stat={activeJobs} />
-              <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
-              <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
+            <div className={statsGrid} data-testid="stats-container">
+              <StatCard label="Total Jobs" badge="J" iconClassName="bg-blue-500" testId="metric-total-jobs" stat={totalJobs} />
+              <StatCard label="Active Jobs" badge="A" iconClassName="bg-green-500" testId="metric-active-jobs" stat={activeJobs} />
+              <StatCard label="Active Drivers" badge="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
+              <StatCard label="Overdue Invoices" badge="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <section aria-label="Job status counts" aria-busy={statusCountsQuery.isPending}>
+              {statusCountsQuery.isError && (
+                <p role="alert" className="mb-3 text-sm text-red-600">Error loading job status counts</p>
+              )}
+              <div className={statsGrid}>
+                {statusCards.map(({ label, key, Icon, color }) => (
+                  <StatCard
+                    key={key}
+                    label={label}
+                    badge={<Icon size={16} />}
+                    iconClassName={color}
+                    testId={`status-count-${key}`}
+                    stat={statFor(statusCountsQuery, counts => counts[key])}
+                  />
+                ))}
+              </div>
+            </section>
 
             <RecentJobs state={recentJobs} />
 

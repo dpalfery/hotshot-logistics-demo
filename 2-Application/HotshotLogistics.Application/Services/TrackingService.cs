@@ -389,9 +389,12 @@ namespace HotshotLogistics.Application.Services
             // Update job status based on location proximity
             await UpdateJobStatusBasedOnLocationAsync(job, locationUpdate, cancellationToken);
 
-            // Save updated job
-            job.UpdatedAt = DateTime.UtcNow;
-            await _jobRepository.UpdateJobAsync(job.Id, job, cancellationToken);
+            // Location history is stored separately. Do not write back a job status read before that update.
+            if (!await _jobRepository.TouchJobAsync(job.Id, cancellationToken))
+            {
+                _logger.LogWarning("Job {JobId} was deleted before recording its tracking update", job.Id);
+                return;
+            }
 
             _logger.LogDebug("Job tracking info updated for job {JobId}", jobId);
         }

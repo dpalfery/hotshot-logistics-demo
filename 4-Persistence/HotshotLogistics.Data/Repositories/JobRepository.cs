@@ -34,6 +34,49 @@ namespace HotshotLogistics.Data.Repositories
         }
 
         /// <inheritdoc />
+        public async Task<JobStatusCounts> GetJobStatusCountsAsync(CancellationToken cancellationToken = default)
+        {
+            // Hold the read locks through the statement so a concurrent write cannot change the scan's view.
+            string query = $"""
+                SELECT COUNT_BIG(CASE WHEN Status = @Pending THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @Assigned THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @EnRoute THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @Received THEN 1 END),
+                       COUNT_BIG(*)
+                FROM {GetTableName()} WITH (HOLDLOCK)
+                """;
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.Add("@Pending", SqlDbType.Int).Value = (int)JobStatus.Pending;
+            command.Parameters.Add("@Assigned", SqlDbType.Int).Value = (int)JobStatus.Assigned;
+            command.Parameters.Add("@EnRoute", SqlDbType.Int).Value = (int)JobStatus.EnRoute;
+            command.Parameters.Add("@Received", SqlDbType.Int).Value = (int)JobStatus.Received;
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                throw new InvalidOperationException("The job status aggregate returned no row.");
+            }
+
+            JobStatusCounts counts = new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3));
+            if (counts.Pending + counts.Assigned + counts.EnRoute + counts.Received != reader.GetInt64(4))
+            {
+                throw new InvalidOperationException("The Jobs table contains an unknown job status.");
+            }
+
+            return counts;
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> TouchJobAsync(string id, CancellationToken cancellationToken = default)
+        {
+            string query = $"UPDATE {GetTableName()} SET UpdatedAt = SYSUTCDATETIME() WHERE Id = @Id";
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.Add("@Id", SqlDbType.NVarChar).Value = id;
+            return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+        }
+
+        /// <inheritdoc />
         public async Task<Job?> GetJobByIdAsync(string id, CancellationToken cancellationToken = default)
         {
             return await GetByIdAsync(id, cancellationToken);

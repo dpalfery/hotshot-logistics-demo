@@ -62,6 +62,15 @@ namespace HotshotLogistics.Application.Hubs
         }
 
         /// <summary>
+        ///     Confirms the caller can receive count updates before it reads the HTTP snapshot.
+        /// </summary>
+        [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
+        public Task SubscribeToJobStatusCounts()
+        {
+            return Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Admins);
+        }
+
+        /// <summary>
         ///     Called when a client disconnects from the hub
         /// </summary>
         public override async Task OnDisconnectedAsync(Exception? exception)
