@@ -20,7 +20,7 @@ Description
   In scope — the platform:
 •  Other clients, such as reporting and the driver app, can get the job counts by status from the platform's API in a single request, without the dashboard. The summary is part of the documented job API contract.
 •  The four counts always describe the same moment, so they add up to the total number of jobs at that moment. Counts taken by separate requests at different times do not meet this.
-•  Getting the summary returns counts, never job records, and costs the same however many jobs there are.
+•  Getting the summary returns only the counts, never job records, and the response is the same size however many jobs there are.
 •  When a job's status changes, the platform sends the updated counts to every open dashboard. The dashboard does not re-request them on each change; it reads them again only after a lost connection to the platform comes back.
 •  The counts come from the same stored job data the jobs list reads. No separate or duplicated source of job counts is introduced.
 
@@ -53,7 +53,7 @@ Business Case: Operations staff see how many jobs sit in each status without fil
 •  Acceptance Criteria:
 ◦  A client other than the dashboard gets all four job status counts from the platform's API in a single request, and the summary is in the documented job API contract.
 ◦  The four counts describe one moment and add up to the total number of jobs; a status with no jobs is zero.
-◦  The summary returns counts only, never job records.
+◦  The summary returns counts only, never job records, and its response is the same size however many jobs there are.
 ◦  The dashboard overview displays four job status cards — Pending, Assigned, EnRoute and Received — showing those counts.
 ◦  No count is hardcoded or sourced from sample data, and no separate source of job counts is introduced.
 ◦  The cards appear between the existing headline metrics and the recent jobs list.
