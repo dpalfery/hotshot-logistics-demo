@@ -149,6 +149,21 @@ namespace HotshotLogistics.Api.Controllers
         }
 
         /// <summary>
+        ///     Gets the count of jobs in each status at a single moment.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The job status counts.</returns>
+        [HttpGet("status-summary")]
+        [Authorize]
+        [ProducesResponseType(typeof(JobStatusSummaryDto), StatusCodes.Status200OK)]
+        public async Task<ActionResult<JobStatusSummaryDto>> GetJobStatusSummary(
+            CancellationToken cancellationToken = default)
+        {
+            JobStatusSummaryDto summary = await _jobRepository.GetJobStatusSummaryAsync(cancellationToken);
+            return Ok(summary);
+        }
+
+        /// <summary>
         ///     Gets a job by ID.
         /// </summary>
         /// <param name="id">The job ID.</param>

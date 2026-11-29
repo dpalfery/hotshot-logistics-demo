@@ -195,6 +195,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastStatusCountsAsync(cancellationToken);
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -710,6 +711,21 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastStatusCountsAsync();
+        }
+
+        private async Task BroadcastStatusCountsAsync(CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                JobStatusSummaryDto summary = await _jobRepository.GetJobStatusSummaryAsync(cancellationToken);
+                await _realtimeService.BroadcastJobStatusCountsUpdate(summary);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast updated job status counts");
             }
         }
 

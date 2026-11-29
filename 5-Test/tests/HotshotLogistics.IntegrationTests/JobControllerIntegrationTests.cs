@@ -52,6 +52,62 @@ namespace HotshotLogistics.IntegrationTests
 
 
         [Fact]
+        public async Task GetJobStatusSummary_ReturnsCountsOnlyAndSumsToTotalJobs()
+        {
+            // Act
+            HttpResponseMessage summaryResponse = await Client.GetAsync("/api/Job/status-summary");
+            HttpResponseMessage jobsResponse = await Client.GetAsync("/api/Job?pageNumber=1&pageSize=1");
+
+            // Assert
+            summaryResponse.EnsureSuccessStatusCode();
+            jobsResponse.EnsureSuccessStatusCode();
+
+            string json = await summaryResponse.Content.ReadAsStringAsync();
+            using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(json);
+            Assert.Equal(System.Text.Json.JsonValueKind.Object, doc.RootElement.ValueKind);
+            string[] propertyNames = doc.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n).ToArray();
+            Assert.Equal(["assigned", "enRoute", "pending", "received"], propertyNames);
+
+            JobStatusSummaryDto? summary = await summaryResponse.Content.ReadFromJsonAsync<JobStatusSummaryDto>();
+            PagedResult<Job>? jobs = await jobsResponse.Content.ReadFromJsonAsync<PagedResult<Job>>();
+            Assert.NotNull(summary);
+            Assert.NotNull(jobs);
+            Assert.True(summary.Pending >= 0);
+            Assert.True(summary.Assigned >= 0);
+            Assert.True(summary.EnRoute >= 0);
+            Assert.True(summary.Received >= 0);
+            Assert.Equal(jobs.TotalCount, summary.Pending + summary.Assigned + summary.EnRoute + summary.Received);
+        }
+
+        [Fact]
+        public async Task GetJobStatusSummary_ReflectsStatusChangeImmediately()
+        {
+            // Arrange
+            JobStatusSummaryDto? before = await Client.GetFromJsonAsync<JobStatusSummaryDto>("/api/Job/status-summary");
+            Assert.NotNull(before);
+            Job createdJob = await CreateOwnJobAsync("summary");
+
+            // Act 1: after create (Pending)
+            JobStatusSummaryDto? afterCreate = await Client.GetFromJsonAsync<JobStatusSummaryDto>("/api/Job/status-summary");
+            Assert.NotNull(afterCreate);
+            Assert.Equal(before.Pending + 1, afterCreate.Pending);
+
+            // Act 2: update status to EnRoute
+            using HttpRequestMessage statusRequest = new(HttpMethod.Put, $"/api/Job/{createdJob.Id}/status")
+            {
+                Content = JsonContent.Create(new { status = JobStatus.EnRoute })
+            };
+            statusRequest.Headers.Add("X-Test-Role", "Manager");
+            HttpResponseMessage statusResponse = await Client.SendAsync(statusRequest);
+            statusResponse.EnsureSuccessStatusCode();
+
+            JobStatusSummaryDto? afterUpdate = await Client.GetFromJsonAsync<JobStatusSummaryDto>("/api/Job/status-summary");
+            Assert.NotNull(afterUpdate);
+            Assert.Equal(before.Pending, afterUpdate.Pending);
+            Assert.Equal(before.EnRoute + 1, afterUpdate.EnRoute);
+        }
+
+        [Fact]
         public async Task GetJob_WithValidId_ReturnsJob()
         {
             // Arrange

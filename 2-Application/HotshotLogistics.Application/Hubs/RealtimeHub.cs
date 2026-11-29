@@ -91,6 +91,22 @@ namespace HotshotLogistics.Application.Hubs
         }
 
         /// <summary>
+        ///     Broadcast job status counts update to admin dashboard clients
+        /// </summary>
+        public async Task JobStatusCountsUpdated(JobStatusSummaryDto summary)
+        {
+            try
+            {
+                await signalRClient.SendToGroupAsync(RealtimeGroups.Admins, "JobStatusCountsUpdated", summary);
+                logger.LogInformation("Job status counts update sent to admins");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error broadcasting job status counts update");
+            }
+        }
+
+        /// <summary>
         ///     Broadcast location update to clients tracking the job
         /// </summary>
         public async Task LocationUpdated(string jobId, LocationUpdate location)

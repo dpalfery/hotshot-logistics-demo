@@ -2,7 +2,7 @@
 id: plans/2026-11-29-job-status-cards
 title: Job status counts API, live broadcast, and dashboard cards
 doc-type: plan
-status: draft
+status: archived
 component: Api
 owner: unassigned
 last-reviewed: 2026-11-29
@@ -14,7 +14,7 @@ impact-components:
 
 # Job status counts API, live broadcast, and dashboard cards
 
-Status: Review required
+Status: Completed
 Date: 2026-11-29
 Goal: Expose an atomic job status summary endpoint and live SignalR count broadcasts from the platform, and display the four job status cards (Pending, Assigned, EnRoute, Received) on the dashboard overview.
 
@@ -94,15 +94,15 @@ Verification:
 
 | ID | Destination | Documentation impact | Impact components | Last reviewed | Status | ADR disposition |
 |---|---|---|---|---|---|---|
-| D1 | [API architecture — Job status summary](../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: extends existing JobController and `[Authorize]` pattern under `/api/job` |
-| D2 | [API architecture — Job status summary](../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: applies existing native ADO.NET single-query repository pattern |
-| D3 | [API architecture — Realtime hub](../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: extends existing RealtimeHub and IRealtimeService broadcast contract |
-| D4 | [Admin dashboard architecture — Live job status counts](../admin-dashboard/architecture.md#live-job-status-counts) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: applies existing TanStack Query and SignalR subscription pattern |
-| D5 | [Admin dashboard architecture — Job status cards](../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: UI component composition matching existing StatCard styling |
-| H1 | [API architecture — Job status summary](../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: DTO record following existing Domain DTO convention |
-| H2 | [API architecture — Job status summary](../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: repository method following existing ISqlConnectionFactory pattern |
-| H3 | [API architecture — Job status summary](../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: controller action delegating to repository per existing pattern |
-| H4 | [API architecture — Realtime hub](../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: extends existing RealtimeHub, RealtimeService, and JobService broadcast flow |
-| H5 | [Admin dashboard architecture — Live job status counts](../admin-dashboard/architecture.md#live-job-status-counts) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: extends existing SignalRService event subscription pattern |
-| H6 | [Admin dashboard architecture — Error handling](../admin-dashboard/architecture.md#error-handling) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: extends existing apiService boundary validation pattern |
-| H7 | [Admin dashboard architecture — Job status cards](../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: overview component integration using existing TanStack Query and SignalR hooks |
+| D1 | [API architecture — Job status summary](../../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: extends existing JobController and `[Authorize]` pattern under `/api/job` |
+| D2 | [API architecture — Job status summary](../../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: applies existing native ADO.NET single-query repository pattern |
+| D3 | [API architecture — Realtime hub](../../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: extends existing RealtimeHub and IRealtimeService broadcast contract |
+| D4 | [Admin dashboard architecture — Live job status counts](../../admin-dashboard/architecture.md#live-job-status-counts) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: applies existing TanStack Query and SignalR subscription pattern |
+| D5 | [Admin dashboard architecture — Job status cards](../../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: UI component composition matching existing StatCard styling |
+| H1 | [API architecture — Job status summary](../../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: DTO record following existing Domain DTO convention |
+| H2 | [API architecture — Job status summary](../../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: repository method following existing ISqlConnectionFactory pattern |
+| H3 | [API architecture — Job status summary](../../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: controller action delegating to repository per existing pattern |
+| H4 | [API architecture — Realtime hub](../../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: extends existing RealtimeHub, RealtimeService, and JobService broadcast flow |
+| H5 | [Admin dashboard architecture — Live job status counts](../../admin-dashboard/architecture.md#live-job-status-counts) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: extends existing SignalRService event subscription pattern |
+| H6 | [Admin dashboard architecture — Error handling](../../admin-dashboard/architecture.md#error-handling) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: extends existing apiService boundary validation pattern |
+| H7 | [Admin dashboard architecture — Job status cards](../../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: overview component integration using existing TanStack Query and SignalR hooks |

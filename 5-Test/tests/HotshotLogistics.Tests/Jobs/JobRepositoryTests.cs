@@ -347,6 +347,25 @@ namespace HotshotLogistics.Tests.Jobs
             return numbers.Select(Title).ToArray();
         }
 
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_ReturnsCountsMatchingStoredJobsAndTotal()
+        {
+            // Arrange
+            JobStatusSummaryDto baseline = await _jobRepository.GetJobStatusSummaryAsync();
+            await CreateTestJobsAsync(); // 2 Pending, 1 Assigned, 0 EnRoute, 0 Received
+
+            // Act
+            JobStatusSummaryDto summary = await _jobRepository.GetJobStatusSummaryAsync();
+            int totalCount = await _jobRepository.GetJobCountAsync();
+
+            // Assert
+            summary.Pending.Should().Be(baseline.Pending + 2);
+            summary.Assigned.Should().Be(baseline.Assigned + 1);
+            summary.EnRoute.Should().Be(baseline.EnRoute);
+            summary.Received.Should().Be(baseline.Received);
+            (summary.Pending + summary.Assigned + summary.EnRoute + summary.Received).Should().Be(totalCount);
+        }
+
         /// <summary>
         ///     Creates test jobs for testing purposes.
         /// </summary>
