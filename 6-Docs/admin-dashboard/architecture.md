@@ -54,7 +54,7 @@ same token as the API calls (`accessTokenFactory`). The overview still refreshes
 
 ### Overview job status cards
 
-The overview shows Pending, Assigned, En Route, and Received between the existing headline metrics and the Recent Jobs
+The overview shows Pending, Assigned, EnRoute, and Received between the existing headline metrics and the Recent Jobs
 list. The four icon cards use the same `StatCard` component and responsive grid as the headline metrics, using the
 card's icon slot. The group loads independently and displays zero as a valid count. A failed or invalid summary shows a
 group-specific error without replacing Total Jobs, Active Jobs, Active Drivers, Overdue Invoices, or Recent Jobs. The
@@ -73,7 +73,12 @@ Shared TypeScript types live in `src/types`. They mirror API DTOs; the API remai
 
 ## Error handling
 
-` the shape of the jobs, drivers and overdue-invoices responses (a job with a status the server does not define fails it); a response that fails is an error. Each view shows distinct loading, error, empty and data states, and each overview statistic and the Recent Jobs list wait only for their own request (Active Jobs is a server-side count, `GET /api/job?isActive=true&pageSize=1`, separate from the first page of jobs). Query and mutation errors surface in the feature components. Auth failures redirect through the MSAL / protected-route wrappers.
+`apiService` validates the shape of jobs, drivers, overdue-invoices, and job status summary responses. It rejects jobs
+with undefined statuses. Both HTTP summaries and realtime summary pushes must contain all four counts as non-negative
+integers. Each view shows distinct loading, error, empty and data states, and each overview statistic and the Recent
+Jobs list wait only for their own request (Active Jobs is a server-side count, `GET /api/job?isActive=true&pageSize=1`,
+separate from the first page of jobs). Query and mutation errors surface in the feature components. Auth failures
+redirect through the MSAL / protected-route wrappers.
 
 ## Testing strategy
 
