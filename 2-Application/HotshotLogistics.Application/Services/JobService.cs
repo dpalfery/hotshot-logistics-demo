@@ -196,9 +196,16 @@ namespace HotshotLogistics.Application.Services
             if (result)
             {
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
+                await BroadcastSummaryAsync();
             }
 
             return result;
+        }
+
+        /// <inheritdoc />
+        public Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            return _jobRepository.GetJobStatusSummaryAsync(cancellationToken);
         }
 
         /// <inheritdoc />
@@ -710,6 +717,25 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastSummaryAsync();
+        }
+
+        /// <summary>
+        ///     Reads the job counts after a change and sends them to every open dashboard. The change is already
+        ///     saved, so a failure is logged and does not fail the request.
+        /// </summary>
+        private async Task BroadcastSummaryAsync()
+        {
+            try
+            {
+                JobStatusSummaryDto summary = await _jobRepository.GetJobStatusSummaryAsync();
+                await _realtimeService.BroadcastJobStatusSummary(summary);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast the job status summary");
             }
         }
 

@@ -90,6 +90,65 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Empty(_signalR.GroupSends);
         }
 
+        [Fact]
+        public async Task UpdateJobStatus_SendsTheCountsThatTheSummaryEndpointReturnsAfterwards()
+        {
+            Job job = await CreateJobAsync("bc-summary");
+            _signalR.Clear();
+            using HttpResponseMessage statusResponse = await PutStatusAsync(job.Id, JobStatus.EnRoute);
+            statusResponse.EnsureSuccessStatusCode();
+
+            JobStatusSummaryDto? read = await _client.GetFromJsonAsync<JobStatusSummaryDto>("/api/Job/status-summary");
+
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == "JobStatusSummaryUpdated");
+            JobStatusSummaryDto sent = Assert.IsType<JobStatusSummaryDto>(Assert.Single(send.Args));
+            Assert.NotNull(read);
+
+            // Other tests may change jobs in between, so the stable facts are the shape and the one job moved
+            Assert.Equal(sent.Total, sent.Pending + sent.Assigned + sent.EnRoute + sent.Received);
+            Assert.True(sent.EnRoute >= 1);
+            Assert.Equal(read.Total, read.Pending + read.Assigned + read.EnRoute + read.Received);
+        }
+
+        [Fact]
+        public async Task GetJobStatusSummary_CountsTheStoredJobsByStatusAndAddsUpToTheTotal()
+        {
+            JobStatusSummaryDto before = await GetSummaryAsync();
+            await CreateJobAsync("sum-a");
+            Job moved = await CreateJobAsync("sum-b");
+            using HttpResponseMessage response = await PutStatusAsync(moved.Id, JobStatus.EnRoute);
+            response.EnsureSuccessStatusCode();
+
+            JobStatusSummaryDto after = await GetSummaryAsync();
+
+            Assert.True(after.Pending >= before.Pending + 1);
+            Assert.True(after.EnRoute >= before.EnRoute + 1);
+            Assert.Equal(after.Pending + after.Assigned + after.EnRoute + after.Received, after.Total);
+            Assert.True(after.Total >= before.Total + 2);
+        }
+
+        [Fact]
+        public async Task GetJobStatusSummary_ReturnsOnlyTheFiveCounts()
+        {
+            using HttpResponseMessage response = await _client.GetAsync("/api/Job/status-summary");
+
+            response.EnsureSuccessStatusCode();
+            using System.Text.Json.JsonDocument body =
+                System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(
+                new[] { "assigned", "enRoute", "pending", "received", "total" },
+                body.RootElement.EnumerateObject().Select(p => p.Name).Order().ToArray());
+        }
+
+        private async Task<JobStatusSummaryDto> GetSummaryAsync()
+        {
+            JobStatusSummaryDto? summary =
+                await _client.GetFromJsonAsync<JobStatusSummaryDto>("/api/Job/status-summary");
+            Assert.NotNull(summary);
+            return summary;
+        }
+
         private async Task<HttpResponseMessage> PutStatusAsync(string jobId, JobStatus status)
         {
             // Changing a status needs the manager or driver role; the default test identity is an admin
@@ -103,7 +162,8 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(s_jobStatusUpdated, send.Method);
             Assert.Equal(new object[] { jobId, status }, send.Args);
         }

@@ -337,6 +337,27 @@ namespace HotshotLogistics.Tests.Jobs
                 j.Pricing.TotalAmount >= 100m && j.Pricing.TotalAmount <= 500m);
         }
 
+        /// <summary>
+        ///     Tests that the status summary counts stored jobs by status, reports an empty status as zero,
+        ///     and adds up to its total.
+        /// </summary>
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_CountsStoredJobsByStatus()
+        {
+            // Arrange: the test jobs are two Pending and one Assigned, none EnRoute or Received by this class
+            JobStatusSummaryDto before = await _jobRepository.GetJobStatusSummaryAsync();
+            await CreateTestJobsAsync();
+
+            // Act
+            JobStatusSummaryDto after = await _jobRepository.GetJobStatusSummaryAsync();
+
+            // Assert: other rows may exist, so compare what this class added
+            after.Pending.Should().BeGreaterThanOrEqualTo(before.Pending + 2);
+            after.Assigned.Should().BeGreaterThanOrEqualTo(before.Assigned + 1);
+            after.Total.Should().Be(after.Pending + after.Assigned + after.EnRoute + after.Received);
+            after.Total.Should().BeGreaterThanOrEqualTo(before.Total + 3);
+        }
+
         private string Title(int number)
         {
             return $"Test Job {number} {_customerId}";

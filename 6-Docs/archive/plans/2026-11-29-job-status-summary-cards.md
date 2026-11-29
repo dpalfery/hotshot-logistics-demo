@@ -2,7 +2,7 @@
 id: plans/2026-11-29-job-status-summary-cards
 title: Job status summary API and dashboard cards
 doc-type: plan
-status: draft
+status: archived
 component: Api
 owner: unassigned
 last-reviewed: 2026-11-29
@@ -14,7 +14,7 @@ impact-components:
 
 # Job status summary API and dashboard cards
 
-Status: In progress
+Status: Completed
 Date: 2026-11-29
 Goal: Give operations admins, and any other client, the number of jobs in each status from one API request, pushed live to open dashboards, and show it as four cards on the dashboard overview.
 
@@ -70,16 +70,16 @@ Unit and wire tests for the broadcast, database-backed repository and integratio
 
 | ID | Destination | Documentation impact | Impact components | Last reviewed | Status | ADR disposition |
 |---|---|---|---|---|---|---|
-| D1 | [API architecture — Job status summary](../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: applies the established ADO.NET repository pattern; implementation detail of one query |
-| D2 | [API architecture — Job status summary](../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: applies the existing class-level `[Authorize]` convention |
-| D3 | [API architecture — Realtime hub](../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: extends the existing hub broadcast pattern with one more event |
-| D4 | [API architecture — Realtime hub](../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: repeats the existing best-effort broadcast rule of `JobStatusUpdated` |
-| D5 | [Admin dashboard architecture — Job status cards](../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: query-key choice inside one component |
-| D6 | [Admin dashboard architecture — Job status cards](../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: component-level design inside the dashboard |
-| H1 | [API architecture — Job status summary](../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: contract description, no new architecture |
-| H2 | [API architecture — Realtime hub](../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: contract description, no new architecture |
-| H3 | [Admin dashboard architecture — Job status cards](../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: contract description, no new architecture |
-| H4 | [Admin dashboard architecture — Job status cards](../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: visual detail of one component |
+| D1 | [API architecture — Job status summary](../../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: applies the established ADO.NET repository pattern; implementation detail of one query |
+| D2 | [API architecture — Job status summary](../../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: applies the existing class-level `[Authorize]` convention |
+| D3 | [API architecture — Realtime hub](../../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: extends the existing hub broadcast pattern with one more event |
+| D4 | [API architecture — Realtime hub](../../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: repeats the existing best-effort broadcast rule of `JobStatusUpdated` |
+| D5 | [Admin dashboard architecture — Job status cards](../../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: query-key choice inside one component |
+| D6 | [Admin dashboard architecture — Job status cards](../../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: component-level design inside the dashboard |
+| H1 | [API architecture — Job status summary](../../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: contract description, no new architecture |
+| H2 | [API architecture — Realtime hub](../../api/architecture.md#realtime-hub) | extends-component | Api | 2026-11-29 | archived | no ADR — ADR waiver: contract description, no new architecture |
+| H3 | [Admin dashboard architecture — Job status cards](../../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: contract description, no new architecture |
+| H4 | [Admin dashboard architecture — Job status cards](../../admin-dashboard/architecture.md#job-status-cards) | extends-component | admin-dashboard | 2026-11-29 | archived | no ADR — ADR waiver: visual detail of one component |
 
 ## Completion summary
 

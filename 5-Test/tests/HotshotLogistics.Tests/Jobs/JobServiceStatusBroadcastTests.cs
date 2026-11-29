@@ -145,6 +145,37 @@ namespace HotshotLogistics.Tests.Jobs
                 Times.Once);
         }
 
+        [Fact]
+        public async Task UpdateJobStatusAsync_AlsoBroadcastsTheCountsReadAfterTheChange()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            JobStatusSummaryDto summary = new() { Pending = 1, EnRoute = 1 };
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.GetJobStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(summary);
+
+            await _service.UpdateJobStatusAsync(job.Id, JobStatus.EnRoute);
+
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummary(summary), Times.Once);
+        }
+
+        [Fact]
+        public async Task UpdateJobStatusAsync_WhenTheSummaryBroadcastFails_StillReturnsTheSavedJob()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.GetJobStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("database unavailable"));
+
+            Job result = await _service.UpdateJobStatusAsync(job.Id, JobStatus.EnRoute);
+
+            result.Should().BeSameAs(job);
+        }
+
         private void VerifyBroadcastOnce(string jobId, JobStatus status)
         {
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(jobId, status), Times.Once);

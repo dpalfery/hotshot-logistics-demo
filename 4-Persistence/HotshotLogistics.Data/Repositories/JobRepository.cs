@@ -248,6 +248,40 @@ namespace HotshotLogistics.Data.Repositories
             return (int)await command.ExecuteScalarAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            // One GROUP BY statement reads every status from one snapshot, unlike one COUNT per status.
+            string query = $"SELECT Status, COUNT(*) FROM {GetTableName()} GROUP BY Status";
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+
+            JobStatusSummaryDto summary = new();
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                int count = reader.GetInt32(1);
+                switch ((JobStatus)reader.GetInt32(0))
+                {
+                    case JobStatus.Pending:
+                        summary.Pending = count;
+                        break;
+                    case JobStatus.Assigned:
+                        summary.Assigned = count;
+                        break;
+                    case JobStatus.EnRoute:
+                        summary.EnRoute = count;
+                        break;
+                    case JobStatus.Received:
+                        summary.Received = count;
+                        break;
+                }
+            }
+
+            return summary;
+        }
+
         public async Task<IEnumerable<Job>> GetByDriverIdAsync(int driverId,
             CancellationToken cancellationToken = default)
         {
