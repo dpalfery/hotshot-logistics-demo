@@ -30,6 +30,16 @@ In repositories indexed by CodeGraph (a `.codegraph/` directory exists at the re
 If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is the user's decision.
 <!-- CODEGRAPH_END -->
 
+## Documentation tools (kw-docs)
+
+When the `kw-docs` MCP server is available, use it before reading files by hand:
+
+- Ask `docs_answer_question_from_repo_documentation` before opening a document under `6-Docs/` or an `AGENTS.md`: how something works or runs, a rule, or a plan's format and lifecycle. Open the whole file only when the answer names it and you need more than it returned.
+- Before writing code in a technology, call `docs_get_coding_standard_for_technology` instead of reading the standards files.
+- Before changing a class, endpoint or hub, call `docs_find_documents_citing_code_symbol` to find the documents to update.
+- To find every caller or writer of something, such as every place a job's status changes, use `codegraph_explore` rather than repeated text searches.
+- Check documentation changes with `docs_validate_governed_document_schema` and `docs_detect_drift_between_documents_and_code`, and archive a finished plan with `docs_archive_plan_after_closeout_is_complete`. The `kyber-weave docs` commands are the shell fallback.
+
 <!-- KYBER_WEAVE_CONFIG_REG_START -->
 ## Repository Configuration & Paths Registry (Config Reg)
 
