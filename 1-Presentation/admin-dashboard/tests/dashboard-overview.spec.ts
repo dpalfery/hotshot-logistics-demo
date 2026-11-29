@@ -537,14 +537,35 @@ test.describe('Dashboard Overview', () => {
       const cards = group.locator('[data-testid="stats-card"]');
       await expect(cards).toHaveCount(4);
       await expect(cards.nth(0)).toContainText('Pending');
-      await expect(cards.nth(0)).toContainText('0');
-      await expect(cards.nth(1)).toContainText('Assigned');
-      await expect(cards.nth(2)).toContainText('EnRoute');
-      await expect(cards.nth(3)).toContainText('Received');
+      await expect(group.getByTestId('metric-status-pending')).toHaveText('0');
+      await expect(group.getByTestId('metric-status-assigned')).toHaveText('2');
+      await expect(group.getByTestId('metric-status-enRoute')).toHaveText('3');
+      await expect(group.getByTestId('metric-status-received')).toHaveText('0');
+      for (const [index, label, icon, color] of [
+        [0, 'Pending', 'hourglass', 'bg-[#3B82F6]'],
+        [1, 'Assigned', 'clipboard-list', 'bg-[#0EA5E9]'],
+        [2, 'EnRoute', 'truck', 'bg-[#0284C7]'],
+        [3, 'Received', 'inbox', 'bg-[#0369A1]'],
+      ] as const) {
+        await expect(cards.nth(index)).toContainText(label);
+        await expect(cards.nth(index).locator(`svg.lucide-${icon}`)).toHaveCount(1);
+        await expect(cards.nth(index).locator(`svg.lucide-${icon}`).locator('..')).toHaveClass(
+          new RegExp(color.replace(/[#[\].]/g, '\\$&'))
+        );
+      }
+
       await expect(cards.first()).toHaveClass(/bg-white.*p-6.*rounded-lg.*shadow/);
+      const headlineGrid = page.getByTestId('stats-container');
+      const statusGrid = group.locator(':scope > div.grid');
+      expect(await statusGrid.getAttribute('class')).toBe(await headlineGrid.getAttribute('class'));
+      const headlineBox = await headlineGrid.locator('[data-testid="stats-card"]').first().boundingBox();
+      const statusBox = await cards.first().boundingBox();
+      expect(statusBox?.width).toBe(headlineBox?.width);
+      expect(statusBox?.height).toBe(headlineBox?.height);
     });
 
     test('waits for shared connection readiness before reading counts', async ({ page }) => {
+      await expect(page.getByTestId('metric-status-pending')).toHaveText('0');
       let fallbackReads = 0;
       await page.route('https://localhost:5001/api/job/status/counts', async route => {
         fallbackReads += 1;
@@ -558,6 +579,7 @@ test.describe('Dashboard Overview', () => {
       await page.reload();
 
       await expect.poll(() => signalR.connectionAttempts()).toBe(1);
+      expect(signalR.openConnections()).toBe(0);
       expect(signalR.jobStatusReads()).toBe(0);
       expect(fallbackReads).toBe(0);
 
@@ -600,7 +622,26 @@ test.describe('Dashboard Overview', () => {
 
       const group = page.getByRole('group', { name: 'Job status counts' });
       await expect(group.getByTestId('metric-status-pending')).toHaveText('9');
+      await expect(group.getByTestId('metric-status-assigned')).toHaveText('8');
+      await expect(group.getByTestId('metric-status-enRoute')).toHaveText('7');
       await expect(group.getByTestId('metric-status-received')).toHaveText('6');
+    });
+
+    test('does not replace an accepted push when its pending read fails', async ({ page }) => {
+      const signalR = await mockSignalR(page);
+      await page.reload();
+      await expect.poll(() => signalR.jobStatusReads()).toBe(1);
+      signalR.invoke('JobStatusCountsUpdated', {
+        counts: { pending: 8, assigned: 7, enRoute: 6, received: 5 },
+        revision: 2
+      });
+      const group = page.getByRole('group', { name: 'Job status counts' });
+      await expect(group.getByTestId('metric-status-pending')).toHaveText('8');
+
+      signalR.failJobStatusRead();
+
+      await expect(group.getByTestId('metric-status-pending')).toHaveText('8');
+      await expect(group.getByRole('alert')).toHaveCount(0);
     });
 
     test('rejects malformed pushed counts and revisions', async ({ page }) => {
@@ -647,6 +688,31 @@ test.describe('Dashboard Overview', () => {
       await expect(page.locator('[data-testid="metric-total-jobs"]')).toHaveText('3');
     });
 
+    test('fetches fresh fallback counts after the dashboard remounts', async ({ page }) => {
+      await expect(page.getByTestId('metric-status-pending')).toHaveText('0');
+      let countsRequests = 0;
+      await page.route('**/api/job/status/counts', async route => {
+        countsRequests += 1;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ pending: countsRequests, assigned: 4, enRoute: 3, received: 2 })
+        });
+      });
+      await page.route('**/realtime/negotiate**', route => route.fulfill({ status: 500 }));
+
+      await page.reload();
+      const group = page.getByRole('group', { name: 'Job status counts' });
+      await expect(group.getByTestId('metric-status-pending')).toHaveText('1');
+      await page.getByRole('link', { name: 'Jobs', exact: true }).first().click();
+      await expect(page).toHaveURL('/jobs');
+      await page.getByRole('link', { name: 'Dashboard', exact: true }).first().click();
+      await expect(page).toHaveURL('/');
+
+      await expect(group.getByTestId('metric-status-pending')).toHaveText('2');
+      expect(countsRequests).toBe(2);
+    });
+
     test('reads counts once again after realtime recovery and not for pushes', async ({ page }) => {
       const signalR = await mockSignalR(page);
       await page.reload();
@@ -664,12 +730,18 @@ test.describe('Dashboard Overview', () => {
       });
       const group = page.getByRole('group', { name: 'Job status counts' });
       await expect(group.getByTestId('metric-status-pending')).toHaveText('6');
+      await expect(group.getByTestId('metric-status-assigned')).toHaveText('5');
+      await expect(group.getByTestId('metric-status-enRoute')).toHaveText('4');
+      await expect(group.getByTestId('metric-status-received')).toHaveText('3');
 
       signalR.invoke('JobStatusCountsUpdated', {
         counts: { pending: 7, assigned: 5, enRoute: 4, received: 3 },
         revision: 2
       });
       await expect(group.getByTestId('metric-status-pending')).toHaveText('7');
+      await expect(group.getByTestId('metric-status-assigned')).toHaveText('5');
+      await expect(group.getByTestId('metric-status-enRoute')).toHaveText('4');
+      await expect(group.getByTestId('metric-status-received')).toHaveText('3');
       expect(signalR.jobStatusReads()).toBe(2);
     });
 

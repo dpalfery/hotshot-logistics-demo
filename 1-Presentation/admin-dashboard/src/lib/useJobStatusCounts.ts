@@ -17,6 +17,7 @@ export function useJobStatusCounts(): JobStatusCountsState {
   const [state, setState] = useState<JobStatusCountsState>({ status: 'loading' });
   const mounted = useRef(false);
   const revision = useRef(0);
+  const operation = useRef(0);
   const fallbackAttempted = useRef(false);
 
   useEffect(() => {
@@ -43,12 +44,17 @@ export function useJobStatusCounts(): JobStatusCountsState {
   }, [applySnapshot]);
 
   const readWhenReady = useCallback((service: SignalRService, generation: number) => {
+    operation.current += 1;
     revision.current = 0;
     setState({ status: 'loading' });
     void service.getJobStatusCounts()
       .then(snapshot => applySnapshot(service, generation, snapshot))
       .catch(error => {
-        if (!mounted.current || !service.isGenerationReady(generation)) return;
+        if (
+          !mounted.current ||
+          !service.isGenerationReady(generation) ||
+          revision.current > 0
+        ) return;
         console.error('Failed to read job status counts:', error);
         setState({ status: 'error' });
       });
@@ -57,15 +63,24 @@ export function useJobStatusCounts(): JobStatusCountsState {
   const fallback = useCallback(() => {
     if (fallbackAttempted.current) return;
     fallbackAttempted.current = true;
-    initialFallback ??= apiService.getJobStatusCounts();
-    void initialFallback
-      .then(counts => {
-        if (mounted.current) setState({ status: 'data', counts });
-      })
-      .catch(error => {
+    const fallbackOperation = operation.current;
+    const request = initialFallback ?? apiService.getJobStatusCounts();
+    initialFallback = request;
+    void request.then(
+      counts => {
+        if (initialFallback === request) initialFallback = null;
+        if (mounted.current && operation.current === fallbackOperation) {
+          setState({ status: 'data', counts });
+        }
+      },
+      error => {
+        if (initialFallback === request) initialFallback = null;
         console.error('Failed to load job status counts:', error);
-        if (mounted.current) setState({ status: 'error' });
-      });
+        if (mounted.current && operation.current === fallbackOperation) {
+          setState({ status: 'error' });
+        }
+      }
+    );
   }, []);
 
   const onLost = useCallback(() => {

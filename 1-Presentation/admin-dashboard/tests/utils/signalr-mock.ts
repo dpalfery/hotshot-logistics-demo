@@ -29,6 +29,8 @@ export interface SignalRMock {
   releaseHandshake(): void;
   /** Complete the oldest unanswered GetJobStatusCounts invocation. */
   completeJobStatusRead(snapshot: unknown): void;
+  /** Fail the oldest unanswered GetJobStatusCounts invocation. */
+  failJobStatusRead(error?: string): void;
   /** Close the current live socket to exercise automatic reconnect. */
   forceRecovery(): void;
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
@@ -86,8 +88,10 @@ export async function mockSignalR(
     route.onMessage(message => {
       // The first message is the handshake request; answer it, then the client treats the connection as started
       if (!socket.handshakeDone && typeof message === 'string' && message.includes('"protocol"')) {
-        socket.handshakeDone = true;
-        const acknowledge = () => route.send(`{}${RECORD_SEPARATOR}`);
+        const acknowledge = () => {
+          route.send(`{}${RECORD_SEPARATOR}`);
+          socket.handshakeDone = true;
+        };
         if (handshakeHeld) {
           pendingHandshakes.push(acknowledge);
         } else {
@@ -125,6 +129,14 @@ export async function mockSignalR(
       if (!pending) throw new Error('No pending GetJobStatusCounts invocation');
       pending.socket.route.send(
         JSON.stringify({ type: 3, invocationId: pending.invocationId, result: snapshot }) +
+        RECORD_SEPARATOR
+      );
+    },
+    failJobStatusRead(error = 'Hub read failed') {
+      const pending = pendingReads.shift();
+      if (!pending) throw new Error('No pending GetJobStatusCounts invocation');
+      pending.socket.route.send(
+        JSON.stringify({ type: 3, invocationId: pending.invocationId, error }) +
         RECORD_SEPARATOR
       );
     },
