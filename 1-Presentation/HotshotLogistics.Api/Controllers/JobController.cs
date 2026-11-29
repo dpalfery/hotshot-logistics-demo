@@ -149,6 +149,19 @@ namespace HotshotLogistics.Api.Controllers
         }
 
         /// <summary>
+        ///     Gets the Pending, Assigned, EnRoute and Received job counts from one database snapshot.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>All four counts, including zero for statuses with no jobs. No job records are returned.</returns>
+        [HttpGet("stats/by-status")]
+        [Authorize(Policy = AuthorizationPolicies.JobStatusSummary)]
+        [ProducesResponseType(typeof(JobStatusSummary), StatusCodes.Status200OK)]
+        public async Task<ActionResult<JobStatusSummary>> GetJobStatusSummary(CancellationToken cancellationToken = default)
+        {
+            return Ok(await _jobRepository.GetJobStatusSummaryAsync(cancellationToken));
+        }
+
+        /// <summary>
         ///     Gets a job by ID.
         /// </summary>
         /// <param name="id">The job ID.</param>

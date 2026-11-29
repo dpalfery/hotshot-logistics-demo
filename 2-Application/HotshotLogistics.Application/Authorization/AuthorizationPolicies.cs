@@ -40,6 +40,11 @@ namespace HotshotLogistics.Application.Authorization
         public const string ManagerOrDriver = "ManagerOrDriver";
 
         /// <summary>
+        ///     Policy name for users who can read the job status summary.
+        /// </summary>
+        public const string JobStatusSummary = "JobStatusSummary";
+
+        /// <summary>
         ///     Policy name for resource-based access to own resources.
         /// </summary>
         public const string OwnResource = "OwnResource";

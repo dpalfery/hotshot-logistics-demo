@@ -2,10 +2,13 @@
 // Copyright (c) PlaceholderCompany. All rights reserved.
 // </copyright>
 
+using System.Data;
 using FluentAssertions;
 using HotshotLogistics.Data;
 using HotshotLogistics.Domain.Entities;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
+using Moq;
 
 namespace HotshotLogistics.Tests.Jobs
 {
@@ -57,6 +60,29 @@ namespace HotshotLogistics.Tests.Jobs
         public async ValueTask DisposeAsync()
         {
             await _cleanup.CleanUpAsync();
+        }
+
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_ReturnsExactCountsIncludingMissingStatuses()
+        {
+            // The SQL session owns this dataset, so shared jobs and seed rows cannot affect the total.
+            await using SqlConnection connection = new(TestDatabaseHelper.GetConnectionString());
+            await connection.OpenAsync();
+            await using SqlCommand create = new("CREATE TABLE #SummaryJobs (Status int NOT NULL);", connection);
+            await create.ExecuteNonQueryAsync();
+            await using SqlCommand seed = new(
+                "INSERT INTO #SummaryJobs (Status) VALUES (@Pending), (@Pending), (@EnRoute);", connection);
+            seed.Parameters.Add("@Pending", SqlDbType.Int).Value = (int)JobStatus.Pending;
+            seed.Parameters.Add("@EnRoute", SqlDbType.Int).Value = (int)JobStatus.EnRoute;
+            await seed.ExecuteNonQueryAsync();
+
+            Mock<ISqlConnectionFactory> factory = new();
+            factory.Setup(f => f.OpenConnectionAsync(It.IsAny<CancellationToken>())).ReturnsAsync(connection);
+            JobRepository repository = new SummaryTestRepository(factory.Object);
+
+            JobStatusSummary summary = await repository.GetJobStatusSummaryAsync();
+
+            summary.Should().Be(new JobStatusSummary(2, 0, 1, 0));
         }
 
         /// <summary>
@@ -441,6 +467,11 @@ namespace HotshotLogistics.Tests.Jobs
 
             _cleanup.TrackJob(job.Id);
             await _jobRepository.CreateJobAsync(job);
+        }
+
+        private sealed class SummaryTestRepository(ISqlConnectionFactory factory) : JobRepository(factory)
+        {
+            protected override string GetTableName() => "#SummaryJobs";
         }
     }
 }

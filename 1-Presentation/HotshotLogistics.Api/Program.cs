@@ -9,6 +9,7 @@ using HotshotLogistics.Api.Health;
 using HotshotLogistics.Api.RateLimiting;
 using HotshotLogistics.Api.Telemetry;
 using HotshotLogistics.Application;
+using HotshotLogistics.Application.Authorization;
 using HotshotLogistics.Application.Hubs;
 using HotshotLogistics.Application.Services;
 using HotshotLogistics.Core.Extensions;
@@ -127,6 +128,8 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("Customer", policy => policy.RequireRole("Customer"));
     options.AddPolicy("ManagerOrAdmin", policy => policy.RequireRole("Admin", "Manager"));
     options.AddPolicy("ManagerOrDriver", policy => policy.RequireRole("Manager", "Driver"));
+    options.AddPolicy(AuthorizationPolicies.JobStatusSummary, policy =>
+        policy.RequireRole(AuthorizationPolicies.Admin, AuthorizationPolicies.Manager, AuthorizationPolicies.Driver));
     options.AddPolicy("OwnResource",
         policy => policy.RequireAuthenticatedUser()); // Placeholder for resource-based auth
     options.AddPolicy("CustomerResource",

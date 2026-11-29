@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HotshotLogistics.Application.Hubs;
 using HotshotLogistics.Contracts.Hubs;
 using HotshotLogistics.Core.Enums;
@@ -20,6 +21,7 @@ namespace HotshotLogistics.IntegrationTests
     public class JobStatusBroadcastIntegrationTests : IntegrationTestBase
     {
         private const string s_jobStatusUpdated = "JobStatusUpdated";
+        private const string s_summaryRoute = "/api/Job/stats/by-status";
 
         private readonly HttpClient _client;
         private readonly RecordingSignalRClient _signalR = new();
@@ -29,6 +31,81 @@ namespace HotshotLogistics.IntegrationTests
             _client = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
                 services.AddScoped<ISignalRClientWrapper>(_ => _signalR))).CreateClient();
             _client.DefaultRequestHeaders.Authorization = new("Test");
+        }
+
+        [Fact]
+        public async Task JobStatusSummary_ReturnsCountsOnlyAndPushesTheNewSnapshotAfterStatusChange()
+        {
+            long[] before = await GetSummaryAsync();
+            Job job = await CreateJobAsync("summary");
+            Assert.Equal(new[] { before[0] + 1, before[1], before[2], before[3] }, await GetSummaryAsync());
+
+            _signalR.Clear();
+            using HttpResponseMessage response = await PutStatusAsync(job.Id, JobStatus.EnRoute);
+            response.EnsureSuccessStatusCode();
+
+            long[] after = await GetSummaryAsync();
+            Assert.Equal(new[] { before[0], before[1], before[2] + 1, before[3] }, after);
+            PagedResult<Job>? page = await _client.GetFromJsonAsync<PagedResult<Job>>("/api/Job?pageSize=1");
+            Assert.NotNull(page);
+            Assert.Equal(page.TotalCount, after.Sum());
+
+            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Method == "JobStatusSummaryUpdated");
+            Assert.Equal(RealtimeGroups.Admins, send.Group);
+            using JsonDocument payload = JsonDocument.Parse(
+                JsonSerializer.Serialize(Assert.Single(send.Args), JsonSerializerOptions.Web));
+            Assert.Equal(after, ReadCounts(payload.RootElement));
+
+            Job pending = await CreateJobAsync("sum-delete");
+            _signalR.Clear();
+            using HttpResponseMessage deleted = await _client.DeleteAsync($"/api/Job/{pending.Id}");
+            deleted.EnsureSuccessStatusCode();
+            Assert.Equal(after, await GetSummaryAsync());
+            GroupSend last = Assert.Single(_signalR.GroupSends);
+            Assert.Equal("JobStatusSummaryUpdated", last.Method);
+            Assert.Equal(RealtimeGroups.Admins, last.Group);
+            using JsonDocument deletedPayload = JsonDocument.Parse(
+                JsonSerializer.Serialize(Assert.Single(last.Args), JsonSerializerOptions.Web));
+            Assert.Equal(after, ReadCounts(deletedPayload.RootElement));
+        }
+
+        [Theory]
+        [InlineData("Driver", HttpStatusCode.OK)]
+        [InlineData("Manager", HttpStatusCode.OK)]
+        [InlineData("Customer", HttpStatusCode.Forbidden)]
+        public async Task JobStatusSummary_RespectsJobAccess(string role, HttpStatusCode expected)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, s_summaryRoute);
+            request.Headers.Add("X-Test-Role", role);
+            using HttpResponseMessage response = await _client.SendAsync(request);
+            Assert.Equal(expected, response.StatusCode);
+        }
+
+        [Fact]
+        public async Task JobStatusSummary_IsPublishedInTheOpenApiContract()
+        {
+            using JsonDocument? document = await _client.GetFromJsonAsync<JsonDocument>("/swagger/v1/swagger.json");
+            Assert.NotNull(document);
+            JsonElement schema = document.RootElement.GetProperty("paths").GetProperty(s_summaryRoute)
+                .GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content")
+                .GetProperty("application/json").GetProperty("schema");
+            Assert.Equal("#/components/schemas/JobStatusSummary", schema.GetProperty("$ref").GetString());
+        }
+
+        [Fact]
+        public async Task UndefinedJobStatus_CannotRemoveAJobFromTheCounts()
+        {
+            Job job = await CreateJobAsync("sum-invalid");
+            long[] before = await GetSummaryAsync();
+            _signalR.Clear();
+
+            JobStatus invalid = (JobStatus)42;
+            using HttpResponseMessage statusUpdate = await PutStatusAsync(job.Id, invalid);
+            Assert.Equal(HttpStatusCode.BadRequest, statusUpdate.StatusCode);
+            using HttpResponseMessage jobUpdate = await _client.PutAsJsonAsync($"/api/Job/{job.Id}", NewJob(job.Id, invalid));
+            Assert.Equal(HttpStatusCode.BadRequest, jobUpdate.StatusCode);
+            Assert.Equal(before, await GetSummaryAsync());
+            Assert.Empty(_signalR.GroupSends);
         }
 
         [Fact]
@@ -103,9 +180,29 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(s_jobStatusUpdated, send.Method);
             Assert.Equal(new object[] { jobId, status }, send.Args);
+        }
+
+        private async Task<long[]> GetSummaryAsync()
+        {
+            using JsonDocument? summary = await _client.GetFromJsonAsync<JsonDocument>(s_summaryRoute);
+            Assert.NotNull(summary);
+            return ReadCounts(summary.RootElement);
+        }
+
+        private static long[] ReadCounts(JsonElement summary)
+        {
+            Assert.Equal(4, summary.EnumerateObject().Count());
+            return
+            [
+                summary.GetProperty("pending").GetInt64(),
+                summary.GetProperty("assigned").GetInt64(),
+                summary.GetProperty("enRoute").GetInt64(),
+                summary.GetProperty("received").GetInt64()
+            ];
         }
 
         private async Task<int> CreateDriverAsync()
@@ -137,11 +234,11 @@ namespace HotshotLogistics.IntegrationTests
         private async Task<Job> CreateJobAsync(string idPrefix)
         {
             string id = $"test-{idPrefix}-{Guid.NewGuid():N}";
-            Cleanup.TrackJob(id);
             Job job = NewJob(id, JobStatus.Pending);
 
             using HttpResponseMessage response = await _client.PostAsJsonAsync("/api/Job", job);
             response.EnsureSuccessStatusCode();
+            Cleanup.TrackJob(id);
             Job? created = await response.Content.ReadFromJsonAsync<Job>();
             Assert.NotNull(created);
             return created;

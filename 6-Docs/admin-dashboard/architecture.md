@@ -6,7 +6,7 @@ status: current
 component: admin-dashboard
 source-root: 1-Presentation/admin-dashboard
 owner: unassigned
-last-reviewed: 2026-11-19
+last-reviewed: 2026-11-29
 code-refs:
   - JobsManagement
 ---
@@ -39,7 +39,7 @@ TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR conne
 | Shell | `src/app/layout.tsx` |
 | Jobs | `src/app/jobs/page.tsx`, `JobsManagement` |
 | Drivers | `src/app/drivers/page.tsx` |
-| Overview | `src/components/dashboard/` (`DashboardOverview`, `StatCard`, `RecentJobs`) |
+| Overview | `src/components/dashboard/` (`DashboardOverview`, `StatCard`, `JobStatusCards`, `RecentJobs`) |
 | Tracking | `src/app/tracking/page.tsx`, `TrackingDashboard` |
 | Billing | `src/app/billing/page.tsx` |
 | Login | `src/app/(auth)/login/page.tsx` |
@@ -47,6 +47,18 @@ TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR conne
 | HTTP | `src/services/api.ts` |
 | Live updates | `src/services/signalr.ts`, `src/services/signalr-events.ts`, `src/lib/useRealtimeSubscription.ts` |
 | Request interception | `proxy.ts` (dashboard root) — production HTTPS redirect and security headers |
+
+### Jobs by status
+
+The overview places four cards—Pending, Assigned, EnRoute, and Received—between the headline metrics and Recent Jobs.
+They reuse the headline metrics' `StatCard` layout. The four cards share one summary request, with loading and error
+states independent of the headline metrics and Recent Jobs. A count of `0` is displayed as data.
+
+The overview reads the initial snapshot from [the job status summary endpoint](../api/architecture.md#job-status-summary),
+even if live updates cannot connect. A valid `JobStatusSummaryUpdated` snapshot replaces the cached counts directly:
+no HTTP refetch is needed for each change, and an older in-flight HTTP response does not overwrite the push. After
+SignalR reconnects, the overview reads the endpoint again to recover missed changes. `JobStatusUpdated` still refreshes
+the existing job queries separately.
 
 ## Data models
 

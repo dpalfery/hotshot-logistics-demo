@@ -1,24 +1,25 @@
+import type { ReactNode } from 'react';
+
 export type StatValue =
   | { status: 'loading' }
   | { status: 'error' }
   | { status: 'data'; value: number };
 
-interface StatCardProps {
+type StatCardProps = {
   label: string;
-  initial: string;
   iconClassName: string;
   testId: string;
   stat: StatValue;
-}
+} & ({ initial: string; icon?: never } | { initial?: never; icon: ReactNode });
 
 /** One statistic. It shows its own loading, error or data state, so it never waits for another card. */
-export function StatCard({ label, initial, iconClassName, testId, stat }: StatCardProps) {
+export function StatCard({ label, initial, icon, iconClassName, testId, stat }: StatCardProps) {
   return (
     <div className="bg-white p-6 rounded-lg shadow" data-testid="stats-card">
       <div className="flex items-center">
         <div className="flex-shrink-0">
           <div className={`w-8 h-8 ${iconClassName} rounded-md flex items-center justify-center`}>
-            <span className="text-white text-sm font-bold">{initial}</span>
+            {icon ?? <span className="text-white text-sm font-bold">{initial}</span>}
           </div>
         </div>
         <div className="ml-4">
