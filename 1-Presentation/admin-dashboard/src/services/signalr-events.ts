@@ -7,6 +7,9 @@
 /** Sent to the admin dashboard group on every job status change, as `(jobId: string, status: number)`. */
 export const JOB_STATUS_UPDATED_EVENT = 'JobStatusUpdated';
 
+export const GET_JOB_STATUS_COUNTS_METHOD = 'GetJobStatusCounts';
+export const JOB_STATUS_COUNTS_UPDATED_EVENT = 'JobStatusCountsUpdated';
+
 /** Sent to the admin dashboard group when a driver's status changes, as `(driverId: number, status: number)`. */
 export const DRIVER_STATUS_CHANGED_EVENT = 'DriverStatusChanged';
 

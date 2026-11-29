@@ -1,7 +1,10 @@
 using FluentAssertions;
+using HotshotLogistics.Application.Hubs;
 using HotshotLogistics.Application.Services;
+using HotshotLogistics.Contracts.Hubs;
 using HotshotLogistics.Domain.Entities;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace HotshotLogistics.Tests.Jobs
@@ -13,6 +16,7 @@ namespace HotshotLogistics.Tests.Jobs
     {
         private readonly Mock<IDriverRepository> _driverRepository = new();
         private readonly Mock<IJobRepository> _jobRepository = new();
+        private readonly Mock<IJobStatusCountsService> _jobStatusCountsService = new();
         private readonly Mock<ILogger<JobService>> _logger = new();
         private readonly Mock<IRealtimeService> _realtimeService = new();
         private readonly JobService _service;
@@ -29,7 +33,8 @@ namespace HotshotLogistics.Tests.Jobs
                 .ReturnsAsync(new ReverseGeocodingResult { IsValid = true });
 
             _service = new JobService(_jobRepository.Object, customerRepository.Object, _driverRepository.Object,
-                Mock.Of<INotificationService>(), mappingService.Object, _realtimeService.Object, _logger.Object);
+                Mock.Of<INotificationService>(), mappingService.Object, _realtimeService.Object,
+                _jobStatusCountsService.Object, _logger.Object);
         }
 
         [Fact]
@@ -143,6 +148,122 @@ namespace HotshotLogistics.Tests.Jobs
                     It.IsAny<InvalidOperationException>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
                 Times.Once);
+        }
+
+        [Fact]
+        public async Task CountsPublications_IndependentOfLegacyFailure()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _realtimeService.Setup(r => r.BroadcastJobStatusUpdate(job.Id, JobStatus.EnRoute))
+                .ThrowsAsync(new InvalidOperationException("legacy hub failed"));
+
+            Job result = await _service.UpdateJobStatusAsync(job.Id, JobStatus.EnRoute);
+
+            result.Should().BeSameAs(job);
+            _jobStatusCountsService.Verify(s => s.PublishAsync(It.IsAny<CancellationToken>()), Times.Once);
+
+            _realtimeService.Reset();
+            _jobStatusCountsService.Reset();
+            Job secondJob = NewJob(JobStatus.Pending);
+            _jobRepository.Setup(r => r.GetJobByIdAsync(secondJob.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(secondJob);
+            _jobRepository.Setup(r => r.UpdateJobAsync(secondJob.Id, secondJob, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(secondJob);
+            _jobStatusCountsService.Setup(s => s.PublishAsync(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("counts hub failed"));
+
+            Job secondResult = await _service.UpdateJobStatusAsync(secondJob.Id, JobStatus.EnRoute);
+
+            secondResult.Should().BeSameAs(secondJob);
+            _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(secondJob.Id, JobStatus.EnRoute), Times.Once);
+            _logger.Verify(
+                l => l.Log(
+                    LogLevel.Warning,
+                    It.IsAny<EventId>(),
+                    It.Is<It.IsAnyType>((v, _) =>
+                        v!.ToString()!.Contains(secondJob.Id) &&
+                        !v.ToString()!.Contains(secondJob.CustomerId)),
+                    It.IsAny<InvalidOperationException>(),
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+                Times.Once);
+        }
+
+        [Fact]
+        public async Task SnapshotRevisions_TrackReadOrder()
+        {
+            TaskCompletionSource firstEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            int callCount = 0;
+            Mock<IJobRepository> repo = new();
+            repo.Setup(r => r.GetStatusCountsAsync(It.IsAny<CancellationToken>()))
+                .Returns(async () =>
+                {
+                    int current = Interlocked.Increment(ref callCount);
+                    if (current == 1)
+                    {
+                        firstEntered.SetResult();
+                        await releaseFirst.Task;
+                        return new JobStatusCountsDto(1, 0, 0, 0);
+                    }
+
+                    return new JobStatusCountsDto(0, 1, 0, 0);
+                });
+
+            TaskCompletionSource firstSendStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseFirstSend = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            int sendCount = 0;
+            List<JobStatusCountsSnapshotDto> sentSnapshots = [];
+            Mock<ISignalRClientWrapper> wrapper = new();
+            wrapper.Setup(w => w.SendToGroupAsync(
+                    RealtimeGroups.Admins,
+                    nameof(IRealtimeHubClient.JobStatusCountsUpdated),
+                    It.IsAny<object[]>()))
+                .Returns(async (string _, string _, object[] args) =>
+                {
+                    int currentSend = Interlocked.Increment(ref sendCount);
+                    lock (sentSnapshots)
+                    {
+                        sentSnapshots.Add((JobStatusCountsSnapshotDto)args[0]);
+                    }
+
+                    if (currentSend == 1)
+                    {
+                        firstSendStarted.SetResult();
+                        await releaseFirstSend.Task;
+                    }
+                });
+
+            using JobStatusCountsReadOrder readOrder = new();
+            JobStatusCountsService service = new(
+                repo.Object,
+                wrapper.Object,
+                readOrder,
+                NullLogger<JobStatusCountsService>.Instance);
+
+            Task firstPublish = service.PublishAsync(CancellationToken.None);
+            await firstEntered.Task;
+
+            Task secondPublish = service.PublishAsync(CancellationToken.None);
+            secondPublish.IsCompleted.Should().BeFalse("second read must wait on the ordering gate");
+
+            releaseFirst.SetResult();
+            await firstSendStarted.Task;
+
+            // Gate is released before sending, so secondPublish completes even while first send is blocked
+            await secondPublish;
+            firstPublish.IsCompleted.Should().BeFalse();
+
+            releaseFirstSend.SetResult();
+            await firstPublish;
+
+            sentSnapshots.Should().HaveCount(2);
+            sentSnapshots[0].Revision.Should().Be(1);
+            sentSnapshots[0].Counts.Should().Be(new JobStatusCountsDto(1, 0, 0, 0));
+            sentSnapshots[1].Revision.Should().Be(2);
+            sentSnapshots[1].Counts.Should().Be(new JobStatusCountsDto(0, 1, 0, 0));
         }
 
         private void VerifyBroadcastOnce(string jobId, JobStatus status)

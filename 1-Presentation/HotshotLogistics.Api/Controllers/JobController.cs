@@ -149,6 +149,23 @@ namespace HotshotLogistics.Api.Controllers
         }
 
         /// <summary>
+        ///     Gets aggregate job counts grouped by status.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The aggregate job status counts.</returns>
+        [HttpGet("status/counts")]
+        [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
+        [ProducesResponseType(typeof(JobStatusCountsDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        public async Task<ActionResult<JobStatusCountsDto>> GetJobStatusCounts(
+            CancellationToken cancellationToken = default)
+        {
+            JobStatusCountsDto counts = await _jobRepository.GetStatusCountsAsync(cancellationToken);
+            return Ok(counts);
+        }
+
+        /// <summary>
         ///     Gets a job by ID.
         /// </summary>
         /// <param name="id">The job ID.</param>

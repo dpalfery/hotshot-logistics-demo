@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-29
 code-refs:
   - JobController
   - TestAuthHandler
@@ -16,6 +16,9 @@ code-refs:
   - HealthCheckExtensions
   - RateLimitingExtensions
   - TelemetryExtensions
+  - GetJobStatusCounts
+  - RealtimeHub
+  - JobStatusCountsService
 ---
 
 # API architecture
@@ -55,6 +58,23 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+## Job status counts
+
+`GET /api/job/status/counts` is the counts-only job summary for authorized non-dashboard clients and the dashboard. It requires `ManagerOrAdmin`; anonymous requests receive 401 and authenticated callers without that policy receive 403. It takes no parameters and returns 200 with this exact shape:
+
+```json
+{
+  "pending": 0,
+  "assigned": 0,
+  "enRoute": 0,
+  "received": 0
+}
+```
+
+Every field is a required non-negative integer. The endpoint returns no job records, and its result size is independent of the number of jobs. One serializable grouped `COUNT_BIG` read of the existing `Jobs` status data produces all four values, so they describe one database moment. A missing bucket is zero; an unknown stored status is rejected rather than producing a misleading partial total. No duplicate count store, migration, or cache is used.
+
+After a persisted job create, delete, assignment, update, or status update can change the buckets, the application publishes a fresh snapshot independently of the legacy `JobStatusUpdated(jobId, status)` notification. Publication is best effort and does not roll back a successful mutation. Delivery, audience, and revision ordering are process-local; this contract does not provide durable replay or multi-instance fan-out.
 
 ## Data models
 
@@ -128,3 +148,10 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+Authorized hub connections can invoke `GetJobStatusCounts` with `ManagerOrAdmin`. It returns `{ counts, revision }`,
+where `counts` is the same four-field object as the HTTP response and `revision` is a positive, increasing value
+allocated with the aggregate read. The server sends `JobStatusCountsUpdated` with one `{ counts, revision }` argument
+only to the `admins` group. A connection joins that group on authenticated connect when it satisfies
+`ManagerOrAdmin`; reconnection is a new connection and joins again. The legacy job-specific
+`JobStatusUpdated` event and per-job groups remain separate.

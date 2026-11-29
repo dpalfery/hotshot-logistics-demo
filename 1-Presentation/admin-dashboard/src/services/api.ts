@@ -1,6 +1,6 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
-import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { Job, JobStatus, JobStatusCounts, JobStatusCountsSnapshot, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
 
@@ -14,6 +14,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function unexpectedResponse(endpoint: string): Error {
   return new Error(`Unexpected response shape from ${endpoint}`);
+}
+
+export function decodeJobStatusCounts(value: unknown): JobStatusCounts {
+  const fields = ['pending', 'assigned', 'enRoute', 'received'];
+  if (!isRecord(value) || Object.keys(value).length !== fields.length) {
+    throw unexpectedResponse('/job/status/counts');
+  }
+
+  for (const field of fields) {
+    const count = value[field];
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+      throw unexpectedResponse('/job/status/counts');
+    }
+  }
+
+  return value as unknown as JobStatusCounts;
+}
+
+export function decodeJobStatusCountsSnapshot(value: unknown): JobStatusCountsSnapshot {
+  if (!isRecord(value) || Object.keys(value).length !== 2 || !('counts' in value) || !('revision' in value)) {
+    throw unexpectedResponse('SignalR GetJobStatusCounts');
+  }
+  if (typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision <= 0) {
+    throw unexpectedResponse('SignalR GetJobStatusCounts');
+  }
+  return { counts: decodeJobStatusCounts(value.counts), revision: value.revision };
 }
 
 // The API sends JobStatus as its number, in the order of the server enum
@@ -215,6 +241,10 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusCounts(): Promise<JobStatusCounts> {
+    return decodeJobStatusCounts(await this.request<unknown>('/job/status/counts'));
   }
 
   async getJobById(id: string): Promise<Job> {

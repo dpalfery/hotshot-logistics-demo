@@ -21,6 +21,7 @@ namespace HotshotLogistics.Application.Services
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
+        private readonly IJobStatusCountsService _jobStatusCountsService;
         private readonly ILogger<JobService> _logger;
         private readonly IMappingService _mappingService;
         private readonly INotificationService _notificationService;
@@ -35,6 +36,7 @@ namespace HotshotLogistics.Application.Services
         /// <param name="notificationService">The notification service.</param>
         /// <param name="mappingService">The mapping service.</param>
         /// <param name="realtimeService">The realtime service that tells the dashboard a job's status changed.</param>
+        /// <param name="jobStatusCountsService">The job status counts publisher.</param>
         /// <param name="logger">The _logger.</param>
         public JobService(
             IJobRepository jobRepository,
@@ -43,6 +45,7 @@ namespace HotshotLogistics.Application.Services
             INotificationService notificationService,
             IMappingService mappingService,
             IRealtimeService realtimeService,
+            IJobStatusCountsService jobStatusCountsService,
             ILogger<JobService> logger)
         {
             _jobRepository = jobRepository ?? throw new ArgumentNullException(nameof(jobRepository));
@@ -51,6 +54,7 @@ namespace HotshotLogistics.Application.Services
             _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
             _mappingService = mappingService ?? throw new ArgumentNullException(nameof(mappingService));
             _realtimeService = realtimeService ?? throw new ArgumentNullException(nameof(realtimeService));
+            _jobStatusCountsService = jobStatusCountsService ?? throw new ArgumentNullException(nameof(jobStatusCountsService));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
@@ -111,6 +115,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(createdJob.Id, createdJob.Status);
+            await PublishStatusCountsAsync(createdJob.Id);
 
             _logger.LogInformation("Job created successfully with ID: {JobId}", createdJob.Id);
             return createdJob;
@@ -168,6 +173,11 @@ namespace HotshotLogistics.Application.Services
                 await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
             }
 
+            if (updatedJob != null)
+            {
+                await PublishStatusCountsAsync(updatedJob.Id);
+            }
+
             _logger.LogInformation("Job updated successfully with ID: {JobId}", id);
             return updatedJob;
         }
@@ -195,6 +205,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await PublishStatusCountsAsync(id);
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -238,6 +249,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            await PublishStatusCountsAsync(updatedJob.Id);
 
             // Send notification to driver
             try
@@ -294,6 +306,7 @@ namespace HotshotLogistics.Application.Services
             }
 
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            await PublishStatusCountsAsync(updatedJob.Id);
 
             // Send notifications for status changes
             try
@@ -710,6 +723,18 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+        }
+
+        private async Task PublishStatusCountsAsync(string jobId)
+        {
+            try
+            {
+                await _jobStatusCountsService.PublishAsync(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to publish job status counts after updating job {JobId}", jobId);
             }
         }
 

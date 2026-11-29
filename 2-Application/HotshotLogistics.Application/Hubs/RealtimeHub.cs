@@ -6,6 +6,7 @@ using HotshotLogistics.Core.Enums;
 using HotshotLogistics.Domain.DTOs;
 using HotshotLogistics.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
 
@@ -72,6 +73,19 @@ namespace HotshotLogistics.Application.Hubs
                 Context.ConnectionId);
 
             await base.OnDisconnectedAsync(exception);
+        }
+
+        /// <summary>
+        ///     Reads the current ordered snapshot of job status counts for authorized dashboard clients.
+        /// </summary>
+        /// <param name="statusCountsService">The job status counts service resolved from DI.</param>
+        /// <returns>The ordered job status counts snapshot.</returns>
+        [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
+        public Task<JobStatusCountsSnapshotDto> GetJobStatusCounts(
+            [FromServices] IJobStatusCountsService statusCountsService)
+        {
+            ArgumentNullException.ThrowIfNull(statusCountsService);
+            return statusCountsService.ReadAsync(Context.ConnectionAborted);
         }
 
         /// <summary>

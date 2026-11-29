@@ -1,8 +1,10 @@
 import { HubConnectionBuilder, HubConnection, LogLevel } from '@microsoft/signalr';
-import { LocationUpdate, NotificationMessage } from '@/types';
-import { apiService } from './api';
+import { JobStatusCountsSnapshot, LocationUpdate, NotificationMessage } from '@/types';
+import { apiService, decodeJobStatusCountsSnapshot } from './api';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  GET_JOB_STATUS_COUNTS_METHOD,
+  JOB_STATUS_COUNTS_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
@@ -10,127 +12,203 @@ import {
 
 const SIGNALR_URL = resolveSignalRUrl();
 
+type ConnectionLifecycle =
+  | { status: 'ready'; generation: number }
+  | { status: 'lost'; generation: number };
+
 function resolveSignalRUrl(): string {
   const configured = (process.env.NEXT_PUBLIC_SIGNALR_URL || 'https://localhost:5001/realtime').trim();
-  if (configured.endsWith('/realtime')) {
-    return configured;
-  }
-
-  return `${configured.replace(/\/$/, '')}/realtime`;
+  return configured.endsWith('/realtime') ? configured : `${configured.replace(/\/$/, '')}/realtime`;
 }
 
 export class SignalRService {
   private connection: HubConnection | null = null;
+  private startPromise: Promise<void> | null = null;
   private isConnected = false;
+  private generation = 0;
+  private lifecycleSubscribers = new Set<(event: ConnectionLifecycle) => void>();
+  private summaryReads = new Map<number, Promise<JobStatusCountsSnapshot>>();
 
   async connect(): Promise<void> {
-    if (this.connection) {
-      return;
-    }
+    if (this.isConnected && this.connection) return;
+    if (this.startPromise) return this.startPromise;
 
     const connection = new HubConnectionBuilder()
-      // The hub refuses anonymous connections. The client sends this token as the Authorization header on
-      // negotiate and as the access_token query value on the WebSocket, which cannot set headers.
       .withUrl(SIGNALR_URL, { accessTokenFactory: async () => (await apiService.getAuthToken()) ?? '' })
       .withAutomaticReconnect()
       .configureLogging(LogLevel.Information)
       .build();
+    const generation = ++this.generation;
     this.connection = connection;
 
-    try {
-      await connection.start();
-    } catch (error) {
-      // A connection that disconnect() replaced or removed while it was starting is not a failure
-      if (this.connection === connection) {
-        this.connection = null;
-      }
-      throw error;
-    }
-
-    if (this.connection === connection) {
+    connection.onreconnecting(() => {
+      if (this.connection !== connection) return;
+      this.isConnected = false;
+      this.notify({ status: 'lost', generation: this.generation });
+    });
+    connection.onreconnected(() => {
+      if (this.connection !== connection) return;
       this.isConnected = true;
-    }
+      this.generation += 1;
+      this.refreshSummaryHandlers();
+      this.notify({ status: 'ready', generation: this.generation });
+    });
+    connection.onclose(() => {
+      if (this.connection !== connection) return;
+      this.isConnected = false;
+      this.generation += 1;
+      this.summaryReads.clear();
+      this.notify({ status: 'lost', generation: this.generation });
+    });
+
+    const attempt = connection.start()
+      .then(() => {
+        if (this.connection !== connection || this.generation !== generation) return;
+        this.isConnected = true;
+      })
+      .catch(error => {
+        if (this.connection === connection) {
+          this.connection = null;
+          this.isConnected = false;
+        }
+        throw error;
+      })
+      .finally(() => {
+        if (this.startPromise === attempt) this.startPromise = null;
+      });
+    this.startPromise = attempt;
+    return attempt;
   }
 
   async disconnect(): Promise<void> {
     const connection = this.connection;
-    if (!connection) {
-      return;
-    }
-
-    // Drop the reference before awaiting, so a connect() that follows straight away (React
-    // StrictMode mounts, unmounts and mounts again) builds a new connection instead of
-    // returning early and then losing it when this stop completes.
+    if (!connection) return;
     this.connection = null;
+    this.startPromise = null;
     this.isConnected = false;
+    this.generation += 1;
+    this.summaryReads.clear();
     await connection.stop();
   }
 
-  // Location tracking methods
+  onConnectionLifecycle(callback: (event: ConnectionLifecycle) => void): () => void {
+    this.lifecycleSubscribers.add(callback);
+    return () => this.lifecycleSubscribers.delete(callback);
+  }
+
+  private notify(event: ConnectionLifecycle): void {
+    this.lifecycleSubscribers.forEach(callback => callback(event));
+  }
+
+  getJobStatusCounts(): Promise<JobStatusCountsSnapshot> {
+    const connection = this.connection;
+    const generation = this.generation;
+    if (!connection || !this.isConnected) {
+      return Promise.reject(new Error('SignalR is not ready'));
+    }
+    const existing = this.summaryReads.get(generation);
+    if (existing) return existing;
+    const read = connection.invoke<unknown>(GET_JOB_STATUS_COUNTS_METHOD).then(decodeJobStatusCountsSnapshot);
+    this.summaryReads.set(generation, read);
+    void read.finally(() => {
+      if (this.summaryReads.get(generation) === read && !this.isGenerationReady(generation)) {
+        this.summaryReads.delete(generation);
+      }
+    }).catch(() => {});
+    return read;
+  }
+
+  isGenerationReady(generation: number): boolean {
+    return this.isConnected && this.connection !== null && this.generation === generation;
+  }
+
+  get connectionGeneration(): number {
+    return this.generation;
+  }
+
+  onJobStatusCountsUpdated(
+    callback: (snapshot: JobStatusCountsSnapshot) => void,
+    onInvalid?: (error: unknown) => void
+  ): void {
+    const handlerGeneration = this.generation;
+    const handler = this.createSummaryHandler(handlerGeneration, callback, onInvalid);
+    this.summaryHandlers.set(callback, { handler, generation: handlerGeneration, callback, onInvalid });
+    this.connection?.on(JOB_STATUS_COUNTS_UPDATED_EVENT, handler);
+  }
+
+  offJobStatusCountsUpdated(callback: (snapshot: JobStatusCountsSnapshot) => void): void {
+    // SignalR handlers are wrapped at attach time, so retain subscriber identity explicitly.
+    const entry = this.summaryHandlers.get(callback);
+    if (entry) {
+      this.connection?.off(JOB_STATUS_COUNTS_UPDATED_EVENT, entry.handler);
+      this.summaryHandlers.delete(callback);
+    }
+  }
+
+  private createSummaryHandler(
+    generation: number,
+    callback: (snapshot: JobStatusCountsSnapshot) => void,
+    onInvalid?: (error: unknown) => void
+  ): (value: unknown) => void {
+    return (value: unknown) => {
+      if (!this.isGenerationReady(generation)) return;
+      try {
+        callback(decodeJobStatusCountsSnapshot(value));
+      } catch (error) {
+        onInvalid?.(error);
+      }
+    };
+  }
+
+  private refreshSummaryHandlers(): void {
+    for (const [callback, record] of this.summaryHandlers) {
+      this.connection?.off(JOB_STATUS_COUNTS_UPDATED_EVENT, record.handler);
+      const handler = this.createSummaryHandler(this.generation, record.callback, record.onInvalid);
+      this.summaryHandlers.set(callback, { ...record, generation: this.generation, handler });
+      this.connection?.on(JOB_STATUS_COUNTS_UPDATED_EVENT, handler);
+    }
+  }
+
+  private summaryHandlers = new Map<
+    (snapshot: JobStatusCountsSnapshot) => void,
+    {
+      handler: (value: unknown) => void;
+      generation: number;
+      callback: (snapshot: JobStatusCountsSnapshot) => void;
+      onInvalid?: (error: unknown) => void;
+    }
+  >();
+
   onLocationUpdate(callback: (update: LocationUpdate) => void): void {
-    if (this.connection) {
-      this.connection.on('LocationUpdate', callback);
-    }
+    this.connection?.on('LocationUpdate', callback);
   }
-
   offLocationUpdate(callback: (update: LocationUpdate) => void): void {
-    if (this.connection) {
-      this.connection.off('LocationUpdate', callback);
-    }
+    this.connection?.off('LocationUpdate', callback);
   }
-
-  // Job status updates; the server sends the job id and the new status as its number
   onJobStatusUpdated(callback: (jobId: string, status: number) => void): void {
-    if (this.connection) {
-      this.connection.on(JOB_STATUS_UPDATED_EVENT, callback);
-    }
+    this.connection?.on(JOB_STATUS_UPDATED_EVENT, callback);
   }
-
   offJobStatusUpdated(callback: (jobId: string, status: number) => void): void {
-    if (this.connection) {
-      this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
-    }
+    this.connection?.off(JOB_STATUS_UPDATED_EVENT, callback);
   }
-
-  // Notifications
   onNotification(callback: (notification: NotificationMessage) => void): void {
-    if (this.connection) {
-      this.connection.on('Notification', callback);
-    }
+    this.connection?.on('Notification', callback);
   }
-
   offNotification(callback: (notification: NotificationMessage) => void): void {
-    if (this.connection) {
-      this.connection.off('Notification', callback);
-    }
+    this.connection?.off('Notification', callback);
   }
-
-  // Driver status changes; the server sends the driver id and the new status as its number
   onDriverStatusChanged(callback: (driverId: number, status: number) => void): void {
-    if (this.connection) {
-      this.connection.on(DRIVER_STATUS_CHANGED_EVENT, callback);
-    }
+    this.connection?.on(DRIVER_STATUS_CHANGED_EVENT, callback);
   }
-
   offDriverStatusChanged(callback: (driverId: number, status: number) => void): void {
-    if (this.connection) {
-      this.connection.off(DRIVER_STATUS_CHANGED_EVENT, callback);
-    }
+    this.connection?.off(DRIVER_STATUS_CHANGED_EVENT, callback);
   }
-
-  // Join/Leave the group of one job, to receive that job's events
   async joinJobTracking(jobId: string): Promise<void> {
-    if (this.connection && this.isConnected) {
-      await this.connection.invoke(JOIN_JOB_TRACKING_METHOD, jobId);
-    }
+    if (this.connection && this.isConnected) await this.connection.invoke(JOIN_JOB_TRACKING_METHOD, jobId);
   }
-
   async leaveJobTracking(jobId: string): Promise<void> {
-    if (this.connection && this.isConnected) {
-      await this.connection.invoke(LEAVE_JOB_TRACKING_METHOD, jobId);
-    }
+    if (this.connection && this.isConnected) await this.connection.invoke(LEAVE_JOB_TRACKING_METHOD, jobId);
   }
-
   get isConnectionActive(): boolean {
     return this.isConnected;
   }

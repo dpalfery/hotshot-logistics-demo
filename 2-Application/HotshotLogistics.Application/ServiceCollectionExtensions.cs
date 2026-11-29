@@ -32,7 +32,10 @@ namespace HotshotLogistics.Application
                 sp.GetRequiredService<INotificationService>(),
                 sp.GetRequiredService<IMappingServiceFactory>().CreateMappingService(),
                 sp.GetRequiredService<IRealtimeService>(),
+                sp.GetRequiredService<IJobStatusCountsService>(),
                 sp.GetRequiredService<ILogger<JobService>>()));
+            services.AddSingleton<JobStatusCountsReadOrder>();
+            services.AddScoped<IJobStatusCountsService, JobStatusCountsService>();
             services.AddScoped<IJobAssignmentService, JobAssignmentService>();
             services.AddScoped<IRealtimeService, RealtimeService>();
             services.AddScoped<ISignalRClientWrapper, SignalRClientWrapper>();

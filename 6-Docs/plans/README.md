@@ -4,7 +4,7 @@ title: Plans
 doc-type: index
 status: current
 owner: 'unassigned'
-last-reviewed: 2026-11-10
+last-reviewed: 2026-11-29
 ---
 
 # Plans
