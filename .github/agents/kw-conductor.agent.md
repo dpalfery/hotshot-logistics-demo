@@ -31,7 +31,7 @@ Write the plan before any code, at `6-Docs/plans/<YYYY-MM-DD>-<short-slug>.md`, 
 
 ## 3. Implement test-first
 
-For each task: write the test, run it and see it fail, implement, run it again. Run only the tests you touched while iterating, then the build and the test projects that cover your change before you commit. Database-backed tests need SQL Server (`7-Deployment/dev-env/dev-env-up.sh`). If a test run produces no output for two minutes, stop it and run that test project alone with `--blame-hang-timeout 2m` rather than polling.
+For each task: write the test, run it and see it fail, implement, run it again. Run only the tests you touched while iterating, then the build and the test projects that cover your change before you commit. Before every commit run the format checks CI runs: `dotnet format HotshotLogistics.sln whitespace --verify-no-changes` and `dotnet format HotshotLogistics.sln style --verify-no-changes` for C#, and the dashboard's `npm run lint` for TypeScript; fix what they report (`dotnet format HotshotLogistics.sln whitespace` applies the whitespace fixes). Database-backed tests need SQL Server (`7-Deployment/dev-env/dev-env-up.sh`). If a test run produces no output for two minutes, stop it and run that test project alone with `--blame-hang-timeout 2m` rather than polling.
 
 ## 4. Harvest the plan into the documentation: dispatch docs-dev
 
