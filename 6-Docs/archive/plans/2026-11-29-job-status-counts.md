@@ -2,7 +2,7 @@
 id: plans/2026-11-29-job-status-counts
 title: Job status counts
 doc-type: plan
-status: current
+status: archived
 component: Api
 owner: unassigned
 last-reviewed: 2026-11-29
@@ -14,7 +14,7 @@ impact-components:
 
 # Job status counts
 
-**Status: Review required, 2026-11-29.**
+**Status: Archived, 2026-11-29.**
 Date: 2026-11-29
 Goal: Add an atomic job status summary API and real-time dashboard cards for Pending, Assigned, EnRoute, and Received.
 
@@ -118,21 +118,21 @@ Acceptance criteria: All affected tests and builds pass, both .NET format gates 
 
 ## Completion summary
 
-Implementation is complete. The supplied verification reports show the plan's targeted repository/controller tests,
+Implementation is complete. The targeted repository/controller tests,
 service/SignalR tests, dashboard Playwright coverage, build, lint, and .NET format gates passing. Canonical API,
 admin-dashboard, and catalog documentation now carry the delivered endpoint, broadcasts, cache/reconnect behavior,
-card presentation, and review dates. The plan remains open at `Review required` for final review and archival.
+card presentation, and review dates.
 
 ## Closeout mapping
 
 | ID | Destination | Documentation impact | Impact components | Last reviewed | Status | ADR disposition |
 |---|---|---|---|---|---|---|
-| D1 | [`6-Docs/api/architecture.md`](../api/architecture.md#data-models) | Updated: the four counts are read by one conditional aggregate from the `Jobs` table, as one snapshot with explicit zeroes. | `Api` | 2026-11-29 | Migrated | no ADR — ADR waiver: established repository query design; no new architectural constraint |
-| D2 | [`6-Docs/api/architecture.md`](../api/architecture.md#realtime-hub) | Updated: the existing job event remains and a separate admin summary event carries the snapshot. | `Api`, `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: additive event contract that preserves the established realtime pattern |
-| D3 | [`6-Docs/admin-dashboard/architecture.md`](../admin-dashboard/architecture.md#data-models) | Updated: the summary uses an independent query key and pushed payloads update its cache directly. | `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: TanStack Query implementation boundary |
-| D4 | [`6-Docs/admin-dashboard/architecture.md`](../admin-dashboard/architecture.md#data-models) | Updated: initial fetch and reconnect reconciliation are the only summary refetches. | `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: client reconciliation policy with no broader architectural constraint |
-| H1 | [`6-Docs/api/architecture.md`](../api/architecture.md#data-models) | Updated: the endpoint path and four-field, count-only JSON response are documented. | `Api` | 2026-11-29 | Migrated | no ADR — ADR waiver: public HTTP contract derived from the delivered requirement |
-| H2 | [`6-Docs/api/architecture.md`](../api/architecture.md#realtime-hub) · [`6-Docs/admin-dashboard/architecture.md`](../admin-dashboard/architecture.md#overview) | Updated: `JobStatusSummaryUpdated` carries the same summary to admin dashboards. | `Api`, `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: implementation of the approved realtime event pattern |
-| H3 | [`6-Docs/api/architecture.md`](../api/architecture.md#data-models) · [`6-Docs/admin-dashboard/architecture.md`](../admin-dashboard/architecture.md#error-handling) | Updated: one-row repository behavior and non-zero-conversion response failures are explicit. | `Api`, `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: data-access and presentation error-handling detail |
-| H4 | [`6-Docs/admin-dashboard/architecture.md`](../admin-dashboard/architecture.md#data-models) | Updated: card placement, `StatCard` presentation, icons, and exact colors are documented. | `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: user-interface implementation detail |
+| D1 | [`6-Docs/api/architecture.md`](../../api/architecture.md#data-models) | Updated: the four counts are read by one conditional aggregate from the `Jobs` table, as one snapshot with explicit zeroes. | `Api` | 2026-11-29 | Migrated | no ADR — ADR waiver: established repository query design; no new architectural constraint |
+| D2 | [`6-Docs/api/architecture.md`](../../api/architecture.md#realtime-hub) | Updated: the existing job event remains and a separate admin summary event carries the snapshot. | `Api`, `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: additive event contract that preserves the established realtime pattern |
+| D3 | [`6-Docs/admin-dashboard/architecture.md`](../../admin-dashboard/architecture.md#data-models) | Updated: the summary uses an independent query key and pushed payloads update its cache directly. | `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: TanStack Query implementation boundary |
+| D4 | [`6-Docs/admin-dashboard/architecture.md`](../../admin-dashboard/architecture.md#data-models) | Updated: initial fetch and reconnect reconciliation are the only summary refetches. | `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: client reconciliation policy with no broader architectural constraint |
+| H1 | [`6-Docs/api/architecture.md`](../../api/architecture.md#data-models) | Updated: the endpoint path and four-field, count-only JSON response are documented. | `Api` | 2026-11-29 | Migrated | no ADR — ADR waiver: public HTTP contract derived from the delivered requirement |
+| H2 | [`6-Docs/api/architecture.md`](../../api/architecture.md#realtime-hub) · [`6-Docs/admin-dashboard/architecture.md`](../../admin-dashboard/architecture.md#overview) | Updated: `JobStatusSummaryUpdated` carries the same summary to admin dashboards. | `Api`, `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: implementation of the approved realtime event pattern |
+| H3 | [`6-Docs/api/architecture.md`](../../api/architecture.md#data-models) · [`6-Docs/admin-dashboard/architecture.md`](../../admin-dashboard/architecture.md#error-handling) | Updated: one-row repository behavior and non-zero-conversion response failures are explicit. | `Api`, `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: data-access and presentation error-handling detail |
+| H4 | [`6-Docs/admin-dashboard/architecture.md`](../../admin-dashboard/architecture.md#data-models) | Updated: card placement, `StatCard` presentation, icons, and exact colors are documented. | `admin-dashboard` | 2026-11-29 | Migrated | no ADR — ADR waiver: user-interface implementation detail |
 | AP1 | Documentation waiver — the approval provenance remains in this plan's permanent `## Decisions` table. | No canonical product documentation change; this is execution provenance for the plan. | `Api`, `admin-dashboard` | 2026-11-29 | Recorded | no ADR — ADR waiver: approval metadata does not constrain product architecture |

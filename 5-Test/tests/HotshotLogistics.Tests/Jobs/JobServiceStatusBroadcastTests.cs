@@ -15,6 +15,7 @@ namespace HotshotLogistics.Tests.Jobs
         private readonly Mock<IJobRepository> _jobRepository = new();
         private readonly Mock<ILogger<JobService>> _logger = new();
         private readonly Mock<IRealtimeService> _realtimeService = new();
+        private readonly JobStatusSummary _summary = new() { Pending = 4, Assigned = 2, EnRoute = 1, Received = 3 };
         private readonly JobService _service;
 
         public JobServiceStatusBroadcastTests()
@@ -27,6 +28,8 @@ namespace HotshotLogistics.Tests.Jobs
                 .Setup(m => m.ReverseGeocodeAsync(It.IsAny<decimal>(), It.IsAny<decimal>(),
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ReverseGeocodingResult { IsValid = true });
+            _jobRepository.Setup(r => r.GetJobStatusSummaryAsync(null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(_summary);
 
             _service = new JobService(_jobRepository.Object, customerRepository.Object, _driverRepository.Object,
                 Mock.Of<INotificationService>(), mappingService.Object, _realtimeService.Object, _logger.Object);
@@ -70,6 +73,25 @@ namespace HotshotLogistics.Tests.Jobs
 
             await _service.UpdateJobAsync(stored.Id, changes);
 
+            _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(It.IsAny<string>(), It.IsAny<JobStatus>()),
+                Times.Never);
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummaryUpdate(It.IsAny<JobStatusSummary>()),
+                Times.Never);
+        }
+
+        [Fact]
+        public async Task DeleteJobAsync_AfterTheRowIsDeleted_BroadcastsTheUpdatedSummary()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.DeleteJobAsync(job.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+
+            bool deleted = await _service.DeleteJobAsync(job.Id);
+
+            deleted.Should().BeTrue();
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummaryUpdate(_summary), Times.Once);
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(It.IsAny<string>(), It.IsAny<JobStatus>()),
                 Times.Never);
         }
@@ -143,6 +165,7 @@ namespace HotshotLogistics.Tests.Jobs
                     It.IsAny<InvalidOperationException>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
                 Times.Once);
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummaryUpdate(_summary), Times.Once);
         }
 
         private void VerifyBroadcastOnce(string jobId, JobStatus status)
@@ -150,6 +173,7 @@ namespace HotshotLogistics.Tests.Jobs
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(jobId, status), Times.Once);
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(It.IsAny<string>(), It.IsAny<JobStatus>()),
                 Times.Once);
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummaryUpdate(_summary), Times.Once);
         }
 
         private static Job NewJob(JobStatus status, string? id = null)

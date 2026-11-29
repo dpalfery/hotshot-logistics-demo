@@ -93,6 +93,15 @@ namespace HotshotLogistics.Contracts.Repositories
         Task<IEnumerable<Job>> GetOverdueJobsAsync(CancellationToken cancellationToken = default);
 
         /// <summary>
+        ///     Gets all job status counts from one database snapshot.
+        /// </summary>
+        /// <param name="filter">An optional filter used by callers that need a scoped snapshot.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        Task<JobStatusSummary> GetJobStatusSummaryAsync(
+            JobFilterDto? filter = null,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
         ///     Gets the total count of jobs matching the filter criteria.
         /// </summary>
         /// <param name="filter">The filter criteria.</param>

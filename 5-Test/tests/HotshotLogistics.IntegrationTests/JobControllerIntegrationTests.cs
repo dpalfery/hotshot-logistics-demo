@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HotshotLogistics.Core.Enums;
 using HotshotLogistics.Domain.DTOs;
 using HotshotLogistics.Domain.Entities;
@@ -351,6 +352,47 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Single(active.Items);
             Assert.Equal(1, received.TotalCount);
             Assert.Equal(3, all.TotalCount);
+        }
+
+        [Fact]
+        public async Task GetStatusSummary_ReturnsOnlyFourCountsFromTheCurrentStoredJobs()
+        {
+            JobStatusSummary before = await GetStatusSummaryAsync();
+            string tag = $"s{Guid.NewGuid().ToString("N")[..10]}";
+            await CreateOwnJobAsync(tag);
+            Job enRoute = await CreateOwnJobAsync(tag);
+            Job received = await CreateOwnJobAsync(tag);
+            await SetStatusAsync(enRoute.Id, JobStatus.EnRoute);
+            await SetStatusAsync(received.Id, JobStatus.Received);
+
+            HttpResponseMessage response = await Client.GetAsync("/api/Job/status-summary");
+
+            response.EnsureSuccessStatusCode();
+            string json = await response.Content.ReadAsStringAsync();
+            using JsonDocument document = JsonDocument.Parse(json);
+            Assert.Equal(
+                ["assigned", "enRoute", "pending", "received"],
+                document.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray());
+            JobStatusSummary? after = JsonSerializer.Deserialize<JobStatusSummary>(
+                json,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.NotNull(after);
+            Assert.Equal(before.Pending + 1, after.Pending);
+            Assert.Equal(before.Assigned, after.Assigned);
+            Assert.Equal(before.EnRoute + 1, after.EnRoute);
+            Assert.Equal(before.Received + 1, after.Received);
+            Assert.Equal(
+                before.Pending + before.Assigned + before.EnRoute + before.Received + 3,
+                after.Pending + after.Assigned + after.EnRoute + after.Received);
+        }
+
+        private async Task<JobStatusSummary> GetStatusSummaryAsync()
+        {
+            HttpResponseMessage response = await Client.GetAsync("/api/Job/status-summary");
+            response.EnsureSuccessStatusCode();
+            JobStatusSummary? summary = await response.Content.ReadFromJsonAsync<JobStatusSummary>();
+            Assert.NotNull(summary);
+            return summary;
         }
 
         private async Task SetStatusAsync(string jobId, JobStatus status)

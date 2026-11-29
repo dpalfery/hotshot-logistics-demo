@@ -18,6 +18,8 @@ export interface SignalRMock {
   socketUrls(): string[];
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
+  /** Close the newest open socket to exercise the client's automatic reconnect behavior. */
+  disconnect(): Promise<void>;
 }
 
 /**
@@ -83,6 +85,13 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
         throw new Error(`No open SignalR connection to invoke ${target} on`);
       }
       socket.route.send(JSON.stringify({ type: 1, target, arguments: args }) + RECORD_SEPARATOR);
+    },
+    async disconnect() {
+      const socket = open().at(-1);
+      if (!socket) {
+        throw new Error('No open SignalR connection to disconnect');
+      }
+      await socket.route.close({ code: 1012, reason: 'Test reconnect' });
     },
   };
 }
