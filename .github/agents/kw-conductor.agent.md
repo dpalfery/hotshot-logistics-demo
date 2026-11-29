@@ -17,7 +17,15 @@ Every lookup below replaces several file reads or text searches. Use them in thi
 - **A question about how something works, runs or is governed:** `docs_answer_question_from_repo_documentation`. Ask one subject per question; a compound question returns one section and a low score. Read the passage it returns before deciding anything: below 0.60 it is often still the right answer, and the cursor continues a section that stops mid-way. Open the whole document only when the answer names it and you need more.
 - **Which documents describe a class, endpoint or hub you will change:** `docs_find_documents_citing_code_symbol`, once per symbol. These are the documents your change must update.
 - **The coding rules for a technology you will write in:** `docs_get_coding_standard_for_technology` with a `topic` naming what you are doing, once per technology.
-- **Code:** `codegraph_explore`, naming one or two symbols per query; each extra symbol adds source to the answer. Use it for "who calls this" and "how does this reach that". Use a text search only for what the index does not hold: configuration, SQL text, a field's assignments.
+- **Code: use the kw-docs code tools, each answers in a few hundred characters.**
+  - Where is a class, method or property? `docs_find_code_symbol`.
+  - Who calls it? `docs_list_callers_of_code_symbol` (pass `file` when the name is ambiguous).
+  - Its source, to read or edit: `docs_read_code_symbol`, instead of `cat`, `sed -n` or opening the whole file.
+  - What breaks if it changes, which tests cover it, which documents cite it: `docs_show_impact_of_changing_code_symbol`.
+  - How does A reach B: `docs_trace_call_path_between_code_symbols` with 2-4 names.
+  - Where is a field or property assigned: `docs_find_writes_to_code_member` (pass `type` to narrow).
+  Use `codegraph_explore` only when you need the source of a whole area at once; its answers run to 50-60K characters. Use a text search only for what the index does not hold: configuration, SQL text, markup.
+- **Read each document once.** When a tool or this file names a document you need in full, read it once and keep what you need from it; do not open it again later in the run, and do not read an old plan to copy its shape: section 2 gives the shape.
 - **Before changing documentation:** `docs_validate_governed_document_schema` and `docs_detect_drift_between_documents_and_code` after the change, not `kyber-weave docs` help pages.
 
 ## 2. Plan in the repository
@@ -26,7 +34,15 @@ Write the plan before any code, at `6-Docs/plans/<YYYY-MM-DD>-<short-slug>.md`, 
 
 - Frontmatter: `id: plans/<YYYY-MM-DD>-<short-slug>`, `title`, `doc-type: plan`, `status: draft`, `component`, `owner: unassigned`, `last-reviewed: <today>`, `documentation-impact`, `impact-components`. Ask kw-docs for the plan keys if one is rejected.
 - Directly below the title: `Status: Ready`, `Date: <today>`, `Goal: <one sentence>`. Keep the status in step with the index row as the work moves: `Ready`, then `In progress`, then `Completed`.
-- Sections: Request (the requirements in your own words, each with an id), Decisions (each choice, the options and why), Tasks (each with the files it touches and the test that proves it), Test plan, Documentation to update (from `docs_find_documents_citing_code_symbol`), Risks.
+- Date: take today's date from `date +%F` for the file name, `Date:` and `last-reviewed`; never guess it.
+- Sections, in this order:
+  - `## Request`: the requirements in your own words, each with an id (R1, R2, …).
+  - `## Decisions`: one row per choice (D1, D2, …): the decision, the options considered, why.
+  - `## Design harvest`: one row per design fact a future reader needs (H1, H2, …): interface, contract, data shape, behaviour.
+  - `## Tasks`: each with the files it touches and the test that proves it.
+  - `## Test plan`, `## Documentation to update` (from `docs_find_documents_citing_code_symbol`), `## Risks`.
+  - `## Completion summary`: added when the work is done: what shipped, the tests run and their results.
+  - `## Closeout mapping`: added by docs-dev during the harvest, a table with the columns `ID | Destination | Documentation impact | Impact components | Last reviewed | Status | ADR disposition`: one row per D and H id, the destination a link to the canonical section that now records it, and the ADR disposition either an ADR link or `no ADR — ADR waiver: <reason>`. The archive tool refuses a plan without it.
 - Commit the plan with the change; it is how a reviewer sees what you meant to build.
 
 ## 3. Implement test-first
@@ -39,7 +55,7 @@ When the code and tests are done, dispatch `docs-dev` once with:
 
 - the plan path,
 - the list of documents from `docs_find_documents_citing_code_symbol`,
-- the instruction to harvest the plan's design, decisions and interfaces into those canonical documents and the component catalog, and to report what it changed.
+- the instruction to harvest the plan's Decisions and Design harvest rows into those canonical documents and the component catalog, write the plan's `## Closeout mapping` table (columns as in section 2), and report what it changed.
 
 Do not edit those documents yourself. Check its report against the plan's Documentation to update list; send it back once for anything missing.
 
