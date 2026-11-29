@@ -110,7 +110,7 @@ namespace HotshotLogistics.Application.Services
                 _logger.LogWarning(ex, "Failed to send job creation notification for job {JobId}", job.Id);
             }
 
-            await BroadcastStatusAsync(createdJob.Id, createdJob.Status);
+            await BroadcastStatusAsync(createdJob.Id, createdJob.Status, cancellationToken);
 
             _logger.LogInformation("Job created successfully with ID: {JobId}", createdJob.Id);
             return createdJob;
@@ -165,7 +165,7 @@ namespace HotshotLogistics.Application.Services
 
             if (updatedJob != null && updatedJob.Status != previousStatus)
             {
-                await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status, cancellationToken);
             }
 
             _logger.LogInformation("Job updated successfully with ID: {JobId}", id);
@@ -195,6 +195,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastStatusSummaryAsync(cancellationToken);
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -237,7 +238,7 @@ namespace HotshotLogistics.Application.Services
                 throw new InvalidOperationException($"Failed to update job {jobId}");
             }
 
-            await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status, cancellationToken);
 
             // Send notification to driver
             try
@@ -293,7 +294,7 @@ namespace HotshotLogistics.Application.Services
                 throw new InvalidOperationException($"Failed to update job {jobId}");
             }
 
-            await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+            await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status, cancellationToken);
 
             // Send notifications for status changes
             try
@@ -701,7 +702,11 @@ namespace HotshotLogistics.Application.Services
         /// </summary>
         /// <param name="jobId">The job whose status changed.</param>
         /// <param name="status">The job's new status.</param>
-        private async Task BroadcastStatusAsync(string jobId, JobStatus status)
+        /// <param name="cancellationToken">The cancellation token.</param>
+        private async Task BroadcastStatusAsync(
+            string jobId,
+            JobStatus status,
+            CancellationToken cancellationToken)
         {
             try
             {
@@ -710,6 +715,22 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastStatusSummaryAsync(cancellationToken);
+        }
+
+        private async Task BroadcastStatusSummaryAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                JobStatusSummary summary = await _jobRepository.GetJobStatusSummaryAsync(
+                    cancellationToken: cancellationToken);
+                await _realtimeService.BroadcastJobStatusSummaryUpdate(summary);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast the job status summary");
             }
         }
 

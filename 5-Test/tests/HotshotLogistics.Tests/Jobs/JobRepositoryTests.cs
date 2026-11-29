@@ -285,6 +285,24 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         /// <summary>
+        ///     The status summary is one snapshot with every status, including a genuine zero.
+        /// </summary>
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_ReturnsEveryStatusFromOneSnapshot()
+        {
+            await CreateTestJobsAsync();
+            JobFilterDto filter = new() { CustomerId = _customerId };
+
+            JobStatusSummary summary = await _jobRepository.GetJobStatusSummaryAsync(filter);
+
+            summary.Pending.Should().Be(2);
+            summary.Assigned.Should().Be(1);
+            summary.EnRoute.Should().Be(0);
+            summary.Received.Should().Be(0);
+            (summary.Pending + summary.Assigned + summary.EnRoute + summary.Received).Should().Be(3);
+        }
+
+        /// <summary>
         ///     Tests that filtering by multiple statuses works correctly.
         /// </summary>
         /// <returns>A task representing the asynchronous operation.</returns>

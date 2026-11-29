@@ -20,6 +20,7 @@ namespace HotshotLogistics.IntegrationTests
     public class JobStatusBroadcastIntegrationTests : IntegrationTestBase
     {
         private const string s_jobStatusUpdated = "JobStatusUpdated";
+        private const string s_jobStatusSummaryUpdated = "JobStatusSummaryUpdated";
 
         private readonly HttpClient _client;
         private readonly RecordingSignalRClient _signalR = new();
@@ -103,9 +104,16 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
-            Assert.Equal(s_jobStatusUpdated, send.Method);
-            Assert.Equal(new object[] { jobId, status }, send.Args);
+            GroupSend statusSend = Assert.Single(
+                _signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
+            Assert.Equal(new object[] { jobId, status }, statusSend.Args);
+
+            GroupSend summarySend = Assert.Single(
+                _signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusSummaryUpdated);
+            JobStatusSummary summary = Assert.IsType<JobStatusSummary>(Assert.Single(summarySend.Args));
+            Assert.True(summary.Pending + summary.Assigned + summary.EnRoute + summary.Received > 0);
         }
 
         private async Task<int> CreateDriverAsync()
