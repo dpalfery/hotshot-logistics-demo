@@ -1,0 +1,146 @@
+schema-version: 2
+plan: 6-Docs/plans/2026-11-29-job-status-counts.md
+execution-digest: 07e4178b5f62429c9dedb1d46a3b3617d2fea2fae73732c2b234f2b4bc067b51
+tasks:
+  - id: T1
+    capabilities: C# ASP.NET Core controllers, native ADO.NET repositories, SQL Server integration tests, and xUnit.
+    depends-on: []
+    files:
+      - 3-Domain/HotshotLogistics.Contracts
+      - 4-Persistence/HotshotLogistics.Data
+      - 1-Presentation/HotshotLogistics.Api
+    session: T1
+    prompt: >
+      Task T1: Add the atomic status summary API
+
+      Worktree: {worktree}
+
+
+      Files: `3-Domain/HotshotLogistics.Contracts`, `4-Persistence/HotshotLogistics.Data`, `1-Presentation/HotshotLogistics.Api`, `5-Test`
+
+      Capabilities: C# ASP.NET Core controllers, native ADO.NET repositories, SQL Server integration tests, and xUnit.
+
+      Technology: csharp
+
+
+      Tests: Write failing repository and API tests first, then prove unique persisted jobs yield exact counts, include zero, and sum to the owned total.
+
+      Command: `bash 5-Test/run-task-tests.sh 'FullyQualifiedName~JobRepositoryTests|FullyQualifiedName~JobController' .agent_scratchpad/job-status-counts/t1`
+
+      Acceptance criteria: The endpoint returns four count fields in one response, no job records, exact persisted values including zero, and a sum matching owned jobs.
+
+
+      Results of the tasks this one follows, as their workers reported them:
+
+      {prior_results}
+    agent: dev-medium
+    agent-confidence: 1
+    difficulty: medium
+    difficulty-source: default
+    technology: csharp
+  - id: T2
+    capabilities: C# application services, SignalR hub broadcasts, interface design, Moq, and xUnit.
+    depends-on: []
+    files:
+      - 2-Application/HotshotLogistics.Application
+      - 3-Domain/HotshotLogistics.Contracts
+    session: T2
+    prompt: >
+      Task T2: Broadcast status summary updates
+
+      Worktree: {worktree}
+
+
+      Files: `2-Application/HotshotLogistics.Application`, `3-Domain/HotshotLogistics.Contracts`, `5-Test`
+
+      Capabilities: C# application services, SignalR hub broadcasts, interface design, Moq, and xUnit.
+
+      Technology: csharp
+
+
+      Tests: Write failing service and real-time tests first, then prove each persisted status change sends one admin summary while retaining the existing job event.
+
+      Command: `bash 5-Test/run-task-tests.sh 'FullyQualifiedName~JobServiceStatusBroadcastTests|FullyQualifiedName~RealtimeServiceTests' .agent_scratchpad/job-status-counts/t2`
+
+      Acceptance criteria: A saved status change emits one current summary to admins, preserves the existing job status event, and does not fail the saved job request when broadcasting fails.
+
+
+      Results of the tasks this one follows, as their workers reported them:
+
+      {prior_results}
+    agent: dev-medium
+    agent-confidence: 1
+    difficulty: medium
+    difficulty-source: default
+    technology: csharp
+  - id: T3
+    capabilities: React, Next.js, TanStack Query, SignalR, Tailwind CSS, Lucide icons, TypeScript, and Playwright.
+    depends-on: []
+    files:
+      - 1-Presentation/admin-dashboard/src
+      - 1-Presentation/admin-dashboard/tests
+    session: T3
+    prompt: >
+      Task T3: Add dashboard status cards
+
+      Worktree: {worktree}
+
+
+      Files: `1-Presentation/admin-dashboard/src`, `1-Presentation/admin-dashboard/tests`
+
+      Capabilities: React, Next.js, TanStack Query, SignalR, Tailwind CSS, Lucide icons, TypeScript, and Playwright.
+
+      Technology: react
+
+
+      Tests: Write failing Playwright cases first for display, placement, styling, zero, loading, error, direct update without a request, and reconnect refetch.
+
+      Command: `bash 1-Presentation/admin-dashboard/scripts/task-e2e.sh 1-Presentation/admin-dashboard/src/components/dashboard/DashboardOverview.tsx 1-Presentation/admin-dashboard/src/services/signalr.ts`
+
+      Acceptance criteria: Four correctly styled cards show API counts and independent states, live events update them without a summary GET, reconnect reconciles with one GET, and other overview sections remain usable.
+
+
+      Results of the tasks this one follows, as their workers reported them:
+
+      {prior_results}
+    agent: dev-medium
+    agent-confidence: 1
+    difficulty: medium
+    difficulty-source: default
+    technology: react
+  - id: T4
+    capabilities: .NET formatting and testing, dashboard lint/build/Playwright, and Git change verification.
+    depends-on: []
+    files:
+      - 6-Docs/plans
+      - 1-Presentation/admin-dashboard
+      - 1-Presentation/HotshotLogistics.Api
+    session: T4
+    prompt: >
+      Task T4: Validate and deliver the change
+
+      Worktree: {worktree}
+
+
+      Files: `6-Docs/plans`, `1-Presentation/admin-dashboard`, `1-Presentation/HotshotLogistics.Api`, `2-Application`, `3-Domain`, `4-Persistence`, `5-Test`
+
+      Capabilities: .NET formatting and testing, dashboard lint/build/Playwright, and Git change verification.
+
+      Technology: test
+
+
+      Tests: Run affected backend/dashboard tests, format and lint checks, builds, and verify the final diff.
+
+      Command: `dotnet format HotshotLogistics.sln whitespace --verify-no-changes`
+
+      Acceptance criteria: All affected tests and builds pass, both .NET format gates and dashboard lint pass, and the diff contains only intended implementation and documentation changes.
+
+
+      Results of the tasks this one follows, as their workers reported them:
+
+      {prior_results}
+    agent: dev-medium
+    difficulty: medium
+    difficulty-source: default
+    technology: test
+worker-roster: tiered
