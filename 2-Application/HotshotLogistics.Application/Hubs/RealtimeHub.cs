@@ -56,7 +56,14 @@ namespace HotshotLogistics.Application.Hubs
                 return;
             }
 
-            await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Admins);
+            await JoinDashboardUpdates();
+        }
+
+        /// <summary>Confirms membership in the dashboard audience before a client reads its snapshot.</summary>
+        [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
+        public async Task JoinDashboardUpdates()
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Admins, Context.ConnectionAborted);
             logger.LogInformation("Connection {ConnectionId} joined the admin dashboard audience",
                 Context.ConnectionId);
         }
