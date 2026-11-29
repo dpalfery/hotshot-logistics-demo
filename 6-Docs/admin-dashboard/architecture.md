@@ -51,7 +51,7 @@ TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR conne
 ### Overview job status cards
 
 The overview shows four **Jobs by status** cards between the headline metrics and Recent Jobs: Pending, Assigned,
-En Route, and Received. They reuse the headline card layout with status icons and display zero as a count. The cards
+EnRoute, and Received. They reuse the headline card layout with status icons and display zero as a count. The cards
 use the [API's job status summary](../api/architecture.md#job-status-summary), not counts derived from Recent Jobs.
 
 The overview first reads `GET /api/job/status-summary` after it registers the SignalR handlers. If the initial

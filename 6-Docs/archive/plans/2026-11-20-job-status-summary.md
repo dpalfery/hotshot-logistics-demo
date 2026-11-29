@@ -2,7 +2,7 @@
 id: plans/2026-11-20-job-status-summary
 title: Job status summary
 doc-type: plan
-status: draft
+status: archived
 component: Api
 owner: unassigned
 last-reviewed: 2026-11-28
@@ -15,8 +15,10 @@ impact-components:
 
 # Job status summary
 
-Status: Review required  
-Date: 2026-11-20  
+Status: Archived
+
+Date: 2026-11-20
+
 Goal: Show a live breakdown of all stored jobs by status and expose the same counts to other clients.
 
 ## Request
@@ -48,7 +50,7 @@ The change extends the existing `Api` and `admin-dashboard` components; it adds 
 
 | Task | Files | Verification |
 |---|---|---|
-| T1: Add the snapshot and API | Job repository, domain DTO, JobController | SQL-backed HTTP test checks the four fields and a zero against owned data. |
+| T1: Add the snapshot and API | Job repository, domain DTO, JobController | SQL-backed HTTP test checks all four fields against the integration database. |
 | T2: Publish snapshots | JobService, realtime contract and service | Integration tests check post-write payloads and admin routing. |
 | T3: Render and update cards | DashboardOverview, StatCard, API and SignalR clients | Playwright checks loading, error, zero, push without HTTP, and reconnect. |
 
@@ -62,9 +64,9 @@ Run the API, SQL integration and hub tests covering the change, then run the das
 
 ## Documentation to update
 
-- [API architecture](../api/architecture.md): HTTP and SignalR contracts.
-- [Admin dashboard architecture](../admin-dashboard/architecture.md): placement, fetch and live update behavior.
-- [Catalog](../catalog.md): review affected components.
+- [API architecture](../../api/architecture.md): HTTP and SignalR contracts.
+- [Admin dashboard architecture](../../admin-dashboard/architecture.md): placement, fetch and live update behavior.
+- [Catalog](../../catalog.md): review affected components.
 
 ## Risks
 
@@ -89,12 +91,11 @@ Closeout checked the implementation and relevant test coverage against the requi
 
 ## Closeout mapping
 
-The `archived` status below marks the mapped items as ready to retain in the historical record; the plan itself
-remains in review until the archive step.
+The entries below record where the delivered decisions and features are documented.
 
 | ID | Destination | Documentation impact | Impact components | Last reviewed | Status | ADR disposition |
 |---|---|---|---|---|---|---|
-| D1, H1 | [API architecture — Job status summary](../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-28 | archived | no ADR — ADR waiver: a consistency guarantee implemented within the existing SQL repository architecture. |
-| D2, H2 | [API architecture — Realtime hub](../api/architecture.md#realtime-hub), [Dashboard architecture — Overview job status cards](../admin-dashboard/architecture.md#overview-job-status-cards) | extends-component | Api, admin-dashboard | 2026-11-28 | archived | no ADR — ADR waiver: extends the existing authenticated hub and keeps the legacy event contract. |
-| D3, H3 | [Dashboard architecture — Overview job status cards](../admin-dashboard/architecture.md#overview-job-status-cards) | extends-component | admin-dashboard | 2026-11-28 | archived | no ADR — ADR waiver: reuses existing presentation conventions. |
-| H4 | [Component and owner catalog](../catalog.md) — Api and admin-dashboard rows | extends-component | Api, admin-dashboard | 2026-11-28 | archived | No architecture decision; records catalog impact. |
+| D1, H1 | [API architecture — Job status summary](../../api/architecture.md#job-status-summary) | extends-component | Api | 2026-11-28 | archived | no ADR — ADR waiver: a consistency guarantee implemented within the existing SQL repository architecture. |
+| D2, H2 | [API architecture — Realtime hub](../../api/architecture.md#realtime-hub), [Dashboard architecture — Overview job status cards](../../admin-dashboard/architecture.md#overview-job-status-cards) | extends-component | Api, admin-dashboard | 2026-11-28 | archived | no ADR — ADR waiver: extends the existing authenticated hub and keeps the legacy event contract. |
+| D3, H3 | [Dashboard architecture — Overview job status cards](../../admin-dashboard/architecture.md#overview-job-status-cards) | extends-component | admin-dashboard | 2026-11-28 | archived | no ADR — ADR waiver: reuses existing presentation conventions. |
+| H4 | [Component and owner catalog](../../catalog.md) — Api and admin-dashboard rows | extends-component | Api, admin-dashboard | 2026-11-28 | archived | No architecture decision; records catalog impact. |

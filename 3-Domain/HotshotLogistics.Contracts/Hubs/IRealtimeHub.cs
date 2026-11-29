@@ -23,6 +23,7 @@ namespace HotshotLogistics.Contracts.Hubs
     public interface IRealtimeHubClient
     {
         Task JobStatusUpdated(string jobId, JobStatus status);
+        Task JobStatusSummaryUpdated(JobStatusSummaryDto summary);
         Task LocationUpdated(string jobId, LocationUpdate location);
         Task DriverStatusChanged(int driverId, DriverStatus status);
         Task NewJobAvailable(Job job);

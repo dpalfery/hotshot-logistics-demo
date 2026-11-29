@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HotshotLogistics.Application.Hubs;
 using HotshotLogistics.Contracts.Hubs;
 using HotshotLogistics.Core.Enums;
@@ -8,6 +9,7 @@ using HotshotLogistics.Domain.DTOs;
 using HotshotLogistics.Domain.Entities;
 using HotshotLogistics.Domain.ValueObjects;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HotshotLogistics.IntegrationTests
@@ -29,6 +31,60 @@ namespace HotshotLogistics.IntegrationTests
             _client = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
                 services.AddScoped<ISignalRClientWrapper>(_ => _signalR))).CreateClient();
             _client.DefaultRequestHeaders.Authorization = new("Test");
+        }
+
+        [Fact]
+        public async Task StatusSummary_MatchesStoredJobsAndPublishesThePostWriteCounts()
+        {
+            Job changing = await CreateJobAsync("sum-move");
+            await CreateJobAsync("sum-stay");
+            _signalR.Clear();
+
+            using HttpResponseMessage changed = await PutStatusAsync(changing.Id, JobStatus.Received);
+            changed.EnsureSuccessStatusCode();
+
+            using HttpRequestMessage request = new(HttpMethod.Get, "/api/job/status-summary");
+            request.Headers.Add("X-Test-Role", "Driver");
+            using HttpResponseMessage response = await _client.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+            Dictionary<string, int> actual = body.RootElement.EnumerateObject()
+                .ToDictionary(property => property.Name, property => property.Value.GetInt32());
+            Dictionary<string, int> expected = new()
+            {
+                ["pending"] = 0, ["assigned"] = 0, ["enRoute"] = 0, ["received"] = 0
+            };
+            string[] keys = ["pending", "assigned", "enRoute", "received"];
+            await using SqlConnection connection = new(GetConnectionString());
+            await connection.OpenAsync();
+            await using SqlCommand command = new("SELECT Status, COUNT(*) FROM Jobs GROUP BY Status", connection);
+            await using SqlDataReader reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                expected[keys[reader.GetInt32(0)]] = reader.GetInt32(1);
+            }
+
+            Assert.Equal(expected.OrderBy(pair => pair.Key), actual.OrderBy(pair => pair.Key));
+            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Method == "JobStatusSummaryUpdated");
+            Assert.Equal(RealtimeGroups.Admins, send.Group);
+            JsonElement payload = JsonSerializer.SerializeToElement(Assert.Single(send.Args), JsonSerializerOptions.Web);
+            Assert.True(JsonElement.DeepEquals(body.RootElement, payload));
+        }
+
+        [Fact]
+        public async Task OutOfRangeStatus_IsRejectedWithoutPublishing()
+        {
+            Job job = await CreateJobAsync("sum-invalid");
+            _signalR.Clear();
+            JobStatus invalid = (JobStatus)42;
+
+            using HttpResponseMessage setStatus = await PutStatusAsync(job.Id, invalid);
+            using HttpResponseMessage update = await _client.PutAsJsonAsync($"/api/Job/{job.Id}", NewJob(job.Id, invalid));
+
+            Assert.Equal(HttpStatusCode.BadRequest, setStatus.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, update.StatusCode);
+            Assert.Empty(_signalR.GroupSends);
         }
 
         [Fact]
@@ -103,7 +159,8 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(s_jobStatusUpdated, send.Method);
             Assert.Equal(new object[] { jobId, status }, send.Args);
         }

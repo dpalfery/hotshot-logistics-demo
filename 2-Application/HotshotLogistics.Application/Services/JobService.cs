@@ -18,6 +18,8 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_summaryPublishGate = new(1, 1);
+
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -142,8 +144,15 @@ namespace HotshotLogistics.Application.Services
         }
 
         /// <inheritdoc />
+        public Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            return _jobRepository.GetJobStatusSummaryAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
         public async Task<Job?> UpdateJobAsync(string id, Job jobDetails, CancellationToken cancellationToken = default)
         {
+            EnsureDefinedJobStatus(jobDetails.Status);
             _logger.LogInformation("Updating job with ID: {JobId}", id);
 
             Job? existingJob = await _jobRepository.GetJobByIdAsync(id, cancellationToken);
@@ -195,6 +204,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastStatusSummaryAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -262,6 +272,7 @@ namespace HotshotLogistics.Application.Services
         public async Task<Job> UpdateJobStatusAsync(string jobId, JobStatus status,
             CancellationToken cancellationToken = default)
         {
+            EnsureDefinedJobStatus(status);
             _logger.LogInformation("Updating job {JobId} status to {Status}", jobId, status);
 
             Job? job = await _jobRepository.GetJobByIdAsync(jobId, cancellationToken);
@@ -710,6 +721,35 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastStatusSummaryAsync();
+        }
+
+        private static void EnsureDefinedJobStatus(JobStatus status)
+        {
+            if (!Enum.IsDefined(status))
+            {
+                throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown job status.");
+            }
+        }
+
+        private async Task BroadcastStatusSummaryAsync()
+        {
+            // Keep overlapping requests from publishing an older snapshot after a newer one.
+            await s_summaryPublishGate.WaitAsync();
+            try
+            {
+                JobStatusSummaryDto summary = await GetJobStatusSummaryAsync();
+                await _realtimeService.BroadcastJobStatusSummary(summary);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to publish the job status summary after saving the change");
+            }
+            finally
+            {
+                s_summaryPublishGate.Release();
             }
         }
 

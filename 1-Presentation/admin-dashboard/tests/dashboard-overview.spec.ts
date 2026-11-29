@@ -48,6 +48,7 @@ const firstPageOfJobs = [
 
 // What the mocked jobs endpoint answers; a test changes it to simulate the server's data changing
 let jobsState: { items: typeof firstPageOfJobs; totalCount: number; activeCount: number };
+const initialSummary = { pending: 4, assigned: 0, enRoute: 8, received: 2 };
 
 test.describe('Dashboard Overview', () => {
   test.beforeEach(async ({ page }) => {
@@ -85,6 +86,7 @@ test.describe('Dashboard Overview', () => {
     // Mock jobs API - matches apiService.getJobs() and apiService.getActiveJobCount(), which both call /api/job.
     // The active count is a one-item page whose totalCount covers every job, so it is answered separately from the first page.
     jobsState = { items: firstPageOfJobs, totalCount: 3, activeCount: 3 };
+    await page.route('**/api/job/status-summary', route => route.fulfill({ json: initialSummary }));
     await page.route(url => url.origin === 'https://localhost:5001' && url.pathname === '/api/job', async route => {
       const isActiveCount = new URL(route.request().url()).searchParams.get('isActive') === 'true';
       await route.fulfill({
@@ -152,6 +154,64 @@ test.describe('Dashboard Overview', () => {
     await page.goto('/');
   });
 
+  test('shows the status counts in order, applies pushes without HTTP, and refreshes after reconnect', async ({ page }) => {
+    await expect(page.getByTestId('status-pending')).toHaveText('4');
+    const live = await mockSignalR(page);
+    let response = initialSummary;
+    let reads = 0;
+    await page.route('**/api/job/status-summary', route => {
+      reads++;
+      return route.fulfill({ json: response });
+    });
+    await page.reload();
+
+    const group = page.getByRole('region', { name: 'Jobs by status' });
+    await expect(group.locator('dt')).toHaveText(['Pending', 'Assigned', 'EnRoute', 'Received']);
+    await expect(group.locator('dd')).toHaveText(['4', '0', '8', '2']);
+    await expect(page.locator('[data-testid="stats-container"] + section')).toHaveAttribute('aria-label', 'Jobs by status');
+    const badges = [
+      ['hourglass', 'rgb(59, 130, 246)'],
+      ['clipboard-list', 'rgb(14, 165, 233)'],
+      ['truck', 'rgb(2, 132, 199)'],
+      ['inbox', 'rgb(3, 105, 161)'],
+    ];
+    for (const [index, [icon, color]] of badges.entries()) {
+      const badge = group.getByTestId('stats-card').nth(index).locator('[aria-hidden="true"]').first();
+      await expect(badge).toHaveCSS('background-color', color);
+      await expect(badge.locator(`svg.lucide-${icon}`)).toBeVisible();
+    }
+    await expect.poll(live.openConnections).toBe(1);
+
+    live.invoke('JobStatusSummaryUpdated', { pending: 3, assigned: 1, enRoute: 8, received: 2 });
+    live.invoke('JobStatusUpdated', 'job-2', 1);
+    await expect(group.locator('dd')).toHaveText(['3', '1', '8', '2']);
+    expect(reads).toBe(1);
+
+    response = { pending: 3, assigned: 0, enRoute: 9, received: 2 };
+    await live.disconnect();
+    await expect(group.locator('dd')).toHaveText(['3', '0', '9', '2']);
+    expect(reads).toBe(2);
+  });
+
+  test('isolates summary loading and failure from the rest of the overview', async ({ page }) => {
+    await expect(page.getByTestId('status-pending')).toHaveText('4');
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/job/status-summary', async route => {
+      await held;
+      await route.fulfill({ status: 503 });
+    });
+    await page.reload();
+
+    const group = page.getByRole('region', { name: 'Jobs by status' });
+    await expect(group.getByTestId('loading-spinner')).toHaveCount(4);
+    await expect(page.getByTestId('metric-total-jobs')).toHaveText('3');
+    await expect(page.getByText('Recent Jobs', { exact: true })).toBeVisible();
+    release();
+    await expect(group.getByRole('alert')).toHaveText('Unable to load job status counts.');
+    await expect(page.getByText('Recent Jobs', { exact: true })).toBeVisible();
+  });
+
   test.describe('Dashboard Statistics Cards', () => {
     test('should display dashboard stats cards with correct values', async ({ page }) => {
       // Check for stats cards with values based on mock data
@@ -167,7 +227,7 @@ test.describe('Dashboard Overview', () => {
 
     test('should display stats cards with proper styling', async ({ page }) => {
       // Check for card containers
-      const statsCards = page.locator('[data-testid="stats-card"]');
+      const statsCards = page.getByTestId('stats-container').getByTestId('stats-card');
       await expect(statsCards).toHaveCount(4);
 
       // Check for proper card styling
@@ -191,7 +251,7 @@ test.describe('Dashboard Overview', () => {
       await page.reload();
 
       // Only Total Jobs waits for the first page of jobs: Active Jobs has its own request, and the drivers and invoices cards show their data
-      await expect(page.locator('[data-testid="loading-spinner"]')).toHaveCount(1);
+      await expect(page.getByTestId('stats-container').getByTestId('loading-spinner')).toHaveCount(1);
       await expect(page.locator('[data-testid="metric-active-jobs"]')).toHaveText('3');
       await expect(page.locator('[data-testid="metric-active-drivers"]')).toHaveText('2');
       await expect(page.locator('[data-testid="metric-overdue-invoices"]')).toHaveText('2');
