@@ -2,7 +2,7 @@
 id: plans/job-status-counts
 title: Live job status counts
 doc-type: plan
-status: current
+status: archived
 component: Api
 owner: unassigned
 last-reviewed: 2026-11-28
@@ -52,6 +52,6 @@ Goal: Count the four existing job statuses in one consistent API read and show t
 
 | ID | Destination |
 |---|---|
-| D1, H1 | [Job status summary API](../api/architecture.md#job-status-summary) |
-| D2, H2 | [Realtime hub](../api/architecture.md#realtime-hub) and [dashboard architecture](../admin-dashboard/architecture.md#architecture) |
-| D3 | [Dashboard architecture](../admin-dashboard/architecture.md#architecture) |
+| D1, H1 | [Job status summary API](../../api/architecture.md#job-status-summary) |
+| D2, H2 | [Realtime hub](../../api/architecture.md#realtime-hub) and [dashboard architecture](../../admin-dashboard/architecture.md#architecture) |
+| D3 | [Dashboard architecture](../../admin-dashboard/architecture.md#architecture) |
