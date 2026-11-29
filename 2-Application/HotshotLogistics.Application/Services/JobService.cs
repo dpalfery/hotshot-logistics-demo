@@ -18,6 +18,8 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_summaryBroadcastGate = new(1, 1);
+
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -163,9 +165,17 @@ namespace HotshotLogistics.Application.Services
             jobDetails.UpdatedAt = DateTime.UtcNow;
             Job? updatedJob = await _jobRepository.UpdateJobAsync(id, jobDetails, cancellationToken);
 
-            if (updatedJob != null && updatedJob.Status != previousStatus)
+            if (updatedJob != null)
             {
-                await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                if (updatedJob.Status != previousStatus)
+                {
+                    await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                }
+                else
+                {
+                    // This write may race a status change since the preceding read.
+                    await BroadcastSummaryAsync();
+                }
             }
 
             _logger.LogInformation("Job updated successfully with ID: {JobId}", id);
@@ -196,6 +206,7 @@ namespace HotshotLogistics.Application.Services
             if (result)
             {
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
+                await BroadcastSummaryAsync();
             }
 
             return result;
@@ -710,6 +721,27 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastSummaryAsync();
+        }
+
+        private async Task BroadcastSummaryAsync()
+        {
+            // Serialize snapshot reads and sends so older counts cannot overtake newer counts.
+            await s_summaryBroadcastGate.WaitAsync();
+            try
+            {
+                JobStatusSummary summary = await _jobRepository.GetStatusSummaryAsync();
+                await _realtimeService.BroadcastJobStatusSummary(summary);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast the job status summary after saving the job");
+            }
+            finally
+            {
+                s_summaryBroadcastGate.Release();
             }
         }
 

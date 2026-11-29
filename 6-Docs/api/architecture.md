@@ -153,5 +153,6 @@ Only the `admins` group receives this event, not per-job tracking groups. Public
 or delivery failure is logged and does not undo or fail the saved write.
 
 Admin and manager clients can invoke `SubscribeToJobStatusSummary` on `/realtime` to confirm that their current
-connection is in `admins`. The [overview](../admin-dashboard/architecture.md#overview-job-status-cards) invokes it
-before its initial read and again on reconnect. Driver access to the HTTP counts does not grant hub group membership.
+connection is in `admins`. The overview normally confirms membership before its first read and again on reconnect;
+see the [dashboard's startup fallback](../admin-dashboard/architecture.md#overview-job-status-cards).
+Driver access to the HTTP counts does not grant hub group membership.
