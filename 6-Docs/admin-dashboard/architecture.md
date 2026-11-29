@@ -6,7 +6,7 @@ status: current
 component: admin-dashboard
 source-root: 1-Presentation/admin-dashboard
 owner: unassigned
-last-reviewed: 2026-11-19
+last-reviewed: 2026-11-29
 code-refs:
   - JobsManagement
 ---
@@ -30,7 +30,26 @@ flowchart LR
   apiClient --> api
 ```
 
-TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR connects to the API `/realtime` hub for live updates: `useRealtimeSubscription` (`src/lib`) opens the connection while a view is mounted and registers its handlers, and the event names live in `src/services/signalr-events.ts`. The hub refuses anonymous clients, so the client sends the same token as the API calls (`accessTokenFactory`). The server sends `JobStatusUpdated` to the `admins` group, which the hub adds managers and admins to when they connect; the overview refetches its job queries on it, and says so when the connection cannot be opened.
+TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR connects to the API `/realtime` hub for
+live updates using the same authentication as API calls. All mounted consumers of `useRealtimeSubscription`
+(`src/lib`) share one connection. Each consumer registers and removes its own handlers; the last consumer to leave
+closes the connection. The shared client automatically retries interrupted connections and notifies registered
+reconnect handlers when the connection is restored.
+
+### Overview job status cards
+
+The **Jobs by status** group shows Pending, Assigned, EnRoute, and Received between the headline metrics and Recent
+Jobs. It uses the same responsive grid and `StatCard` layout as the headline metrics. Counts load and fail as a group,
+independently of the headline metrics and Recent Jobs, and a valid zero displays as `0`, not as a loading or error state.
+
+On startup and after reconnect, the cards attempt to confirm `admins` membership with `SubscribeToJobStatusSummary`
+before reading the [counts endpoint](../api/architecture.md#job-status-summary). The cards still attempt the HTTP read
+if subscription confirmation fails or the initial connection cannot open. A valid `JobStatusSummaryUpdated` push
+replaces all four counts directly, without a REST request per event. An already in-flight HTTP response cannot
+overwrite a newer valid push.
+
+The separate `JobStatusUpdated` event still refreshes the headline job queries and Recent Jobs; it does not refresh the
+status cards. The overview reports when the live connection cannot be opened.
 
 ## Components and interfaces
 
@@ -39,7 +58,7 @@ TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR conne
 | Shell | `src/app/layout.tsx` |
 | Jobs | `src/app/jobs/page.tsx`, `JobsManagement` |
 | Drivers | `src/app/drivers/page.tsx` |
-| Overview | `src/components/dashboard/` (`DashboardOverview`, `StatCard`, `RecentJobs`) |
+| Overview | `src/components/dashboard/` (`DashboardOverview`, `JobStatusCards`, `StatCard`, `RecentJobs`) |
 | Tracking | `src/app/tracking/page.tsx`, `TrackingDashboard` |
 | Billing | `src/app/billing/page.tsx` |
 | Login | `src/app/(auth)/login/page.tsx` |
@@ -58,4 +77,9 @@ Shared TypeScript types live in `src/types`. They mirror API DTOs; the API remai
 
 ## Testing strategy
 
-Playwright specs under `tests/` cover auth, dashboard overview, jobs, drivers, tracking, and billing. Run `npm test` from the dashboard source root. Tests mock the API per test; live updates are tested by mocking the SignalR negotiate request and WebSocket (`tests/utils/signalr-mock.ts`), so the app runs its real client. A test pushes `JobStatusUpdated` and checks the overview refetches, and another checks the connection carries the token. Delivery from the server is covered by the API tests. The tracking view's `LocationUpdate` and `Notification` events do not yet match the hub ([tracking live events](../todo/tracking-live-events-contract.md)).
+Playwright specs under `tests/` cover auth, dashboard overview, jobs, drivers, tracking, and billing. Run `npm test`
+from the dashboard source root. Tests mock the API and use `tests/utils/signalr-mock.ts` to exercise the real client
+against mocked negotiation and WebSockets. The overview tests cover independent count states, zero counts, direct
+summary pushes, and reconnect recovery. They also cover the separate `JobStatusUpdated` refetch path. Delivery from
+the server is covered by the API tests. The tracking view's `LocationUpdate` and `Notification` events do not yet
+match the hub ([tracking live events](../todo/tracking-live-events-contract.md)).
