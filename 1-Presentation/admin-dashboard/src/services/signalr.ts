@@ -3,6 +3,7 @@ import { LocationUpdate, NotificationMessage } from '@/types';
 import { apiService } from './api';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  JOB_STATUS_SUMMARY_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
@@ -22,6 +23,7 @@ function resolveSignalRUrl(): string {
 export class SignalRService {
   private connection: HubConnection | null = null;
   private isConnected = false;
+  private readonly reconnectedHandlers = new Set<() => void>();
 
   async connect(): Promise<void> {
     if (this.connection) {
@@ -32,10 +34,18 @@ export class SignalRService {
       // The hub refuses anonymous connections. The client sends this token as the Authorization header on
       // negotiate and as the access_token query value on the WebSocket, which cannot set headers.
       .withUrl(SIGNALR_URL, { accessTokenFactory: async () => (await apiService.getAuthToken()) ?? '' })
-      .withAutomaticReconnect()
+      .withAutomaticReconnect({
+        nextRetryDelayInMilliseconds: ({ previousRetryCount }) =>
+          [0, 2_000, 10_000][previousRetryCount] ?? 30_000,
+      })
       .configureLogging(LogLevel.Information)
       .build();
     this.connection = connection;
+    connection.onreconnected(() => {
+      if (this.connection === connection) {
+        this.reconnectedHandlers.forEach(handler => handler());
+      }
+    });
 
     try {
       await connection.start();
@@ -90,6 +100,19 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  onJobStatusSummaryUpdated(callback: (summary: unknown) => void): void {
+    this.connection?.on(JOB_STATUS_SUMMARY_UPDATED_EVENT, callback);
+  }
+
+  offJobStatusSummaryUpdated(callback: (summary: unknown) => void): void {
+    this.connection?.off(JOB_STATUS_SUMMARY_UPDATED_EVENT, callback);
+  }
+
+  onReconnected(callback: () => void): () => void {
+    this.reconnectedHandlers.add(callback);
+    return () => this.reconnectedHandlers.delete(callback);
   }
 
   // Notifications

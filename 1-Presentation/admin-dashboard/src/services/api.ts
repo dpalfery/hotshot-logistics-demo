@@ -1,6 +1,6 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
-import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { Job, JobStatus, JobStatusSummary, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
 
@@ -14,6 +14,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function unexpectedResponse(endpoint: string): Error {
   return new Error(`Unexpected response shape from ${endpoint}`);
+}
+
+export function isJobStatusSummary(data: unknown): data is JobStatusSummary {
+  const isCount = (value: unknown) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  return isRecord(data) && isCount(data.pending) && isCount(data.assigned) &&
+    isCount(data.enRoute) && isCount(data.received);
 }
 
 // The API sends JobStatus as its number, in the order of the server enum
@@ -215,6 +222,16 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusSummary(signal: AbortSignal): Promise<JobStatusSummary> {
+    const endpoint = '/job/stats/by-status';
+    const data = await this.request<unknown>(endpoint, { signal, cache: 'no-store' });
+    if (!isJobStatusSummary(data)) {
+      throw unexpectedResponse(endpoint);
+    }
+
+    return data;
   }
 
   async getJobById(id: string): Promise<Job> {

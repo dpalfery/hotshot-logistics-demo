@@ -15,6 +15,11 @@ namespace HotshotLogistics.Contracts.Repositories
         Task<IEnumerable<Job>> GetJobsAsync(CancellationToken cancellationToken = default);
 
         /// <summary>
+        ///     Counts jobs in all four statuses from the same database snapshot.
+        /// </summary>
+        Task<JobStatusSummary> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
         ///     Gets a job by its identifier.
         /// </summary>
         /// <param name="id">The job identifier.</param>

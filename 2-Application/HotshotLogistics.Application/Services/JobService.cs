@@ -2,6 +2,9 @@
 // Copyright (c) PlaceholderCompany. All rights reserved.
 // </copyright>
 
+using System.Data;
+using System.Data.Common;
+using System.Reflection;
 using HotshotLogistics.Contracts.Repositories;
 using HotshotLogistics.Contracts.Services;
 using HotshotLogistics.Core.Enums;
@@ -18,6 +21,7 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_summaryBroadcastGate = new(1, 1);
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -144,6 +148,7 @@ namespace HotshotLogistics.Application.Services
         /// <inheritdoc />
         public async Task<Job?> UpdateJobAsync(string id, Job jobDetails, CancellationToken cancellationToken = default)
         {
+            ValidateStatus(jobDetails.Status);
             _logger.LogInformation("Updating job with ID: {JobId}", id);
 
             Job? existingJob = await _jobRepository.GetJobByIdAsync(id, cancellationToken);
@@ -163,9 +168,17 @@ namespace HotshotLogistics.Application.Services
             jobDetails.UpdatedAt = DateTime.UtcNow;
             Job? updatedJob = await _jobRepository.UpdateJobAsync(id, jobDetails, cancellationToken);
 
-            if (updatedJob != null && updatedJob.Status != previousStatus)
+            if (updatedJob != null)
             {
-                await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                if (updatedJob.Status != previousStatus)
+                {
+                    await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                }
+                else
+                {
+                    // The write may have replaced a concurrent status update since our initial read.
+                    await BroadcastSummaryAsync();
+                }
             }
 
             _logger.LogInformation("Job updated successfully with ID: {JobId}", id);
@@ -195,6 +208,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastSummaryAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -262,6 +276,7 @@ namespace HotshotLogistics.Application.Services
         public async Task<Job> UpdateJobStatusAsync(string jobId, JobStatus status,
             CancellationToken cancellationToken = default)
         {
+            ValidateStatus(status);
             _logger.LogInformation("Updating job {JobId} status to {Status}", jobId, status);
 
             Job? job = await _jobRepository.GetJobByIdAsync(jobId, cancellationToken);
@@ -710,6 +725,37 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastSummaryAsync();
+        }
+
+        private static void ValidateStatus(JobStatus status)
+        {
+            if (!Enum.IsDefined(status))
+            {
+                throw new ArgumentOutOfRangeException(nameof(status), status, "Unrecognized job status.");
+            }
+        }
+
+        private async Task BroadcastSummaryAsync()
+        {
+            // Serialize snapshot reads and sends so older counts cannot overtake newer counts on this hub.
+            await s_summaryBroadcastGate.WaitAsync();
+            try
+            {
+                JobStatusSummary summary = await _jobRepository.GetJobStatusSummaryAsync();
+                await _realtimeService.BroadcastJobStatusSummary(summary);
+            }
+            catch (Exception ex) when (ex is DbException or DataException or IOException or
+                                       OperationCanceledException or TargetInvocationException)
+            {
+                // The job write has already committed; do not report the mutation itself as failed.
+                _logger.LogWarning(ex, "Failed to broadcast the job status summary after a committed job change");
+            }
+            finally
+            {
+                s_summaryBroadcastGate.Release();
             }
         }
 

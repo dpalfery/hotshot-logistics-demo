@@ -1,16 +1,20 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
-import { apiService } from '@/services/api';
+import { apiService, isJobStatusSummary } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
+import { JobStatusCards } from './JobStatusCards';
+
+const jobStatusSummaryKey = ['job-status-summary'] as const;
 
 export function DashboardOverview() {
   const queryClient = useQueryClient();
+  const [summarySubscribed, setSummarySubscribed] = useState(false);
 
   const jobsQuery = useQuery({
     queryKey: ['jobs'],
@@ -64,10 +68,41 @@ export function DashboardOverview() {
     const refreshJobs = () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
+    const applySummary = (summary: unknown) => {
+      if (!isJobStatusSummary(summary)) {
+        console.error('Unexpected JobStatusSummaryUpdated payload');
+        return;
+      }
+
+      // Do not let an older HTTP snapshot replace a newly received push.
+      void queryClient.cancelQueries({ queryKey: jobStatusSummaryKey });
+      queryClient.setQueryData(jobStatusSummaryKey, summary);
+    };
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
+    service.onJobStatusSummaryUpdated(applySummary);
+    const unsubscribeReconnect = service.onReconnected(() => {
+      void queryClient.refetchQueries({ queryKey: jobStatusSummaryKey, type: 'active' });
+    });
+    setSummarySubscribed(true);
+    return () => {
+      unsubscribeReconnect();
+      service.offJobStatusSummaryUpdated(applySummary);
+      service.offJobStatusUpdated(refreshJobs);
+    };
   }, [queryClient]);
   const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
+
+  const summaryQuery = useQuery({
+    queryKey: jobStatusSummaryKey,
+    queryFn: ({ signal }) => apiService.getJobStatusSummary(signal),
+    // Subscribe before reading the initial snapshot so there is no gap between the read and live updates.
+    enabled: summarySubscribed || liveUpdatesFailed,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
 
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
@@ -139,6 +174,12 @@ export function DashboardOverview() {
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <JobStatusCards state={summaryQuery.isError
+              ? { status: 'error' }
+              : summaryQuery.data
+                ? { status: 'data', summary: summaryQuery.data }
+                : { status: 'loading' }} />
 
             <RecentJobs state={recentJobs} />
 

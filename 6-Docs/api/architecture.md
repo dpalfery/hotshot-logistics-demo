@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-29
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,19 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status summary
+
+`GET /api/Job/stats/by-status` requires an authenticated caller with the `Admin`, `Manager`, or `Driver` role. OpenAPI
+documents the `200 OK` response as a `JobStatusSummary` DTO: a JSON object with exactly four camelCase integer counts and
+no job records. A status with no matching jobs is returned as `0`, including when the table is empty:
+
+```json
+{"pending": 0, "assigned": 0, "enRoute": 0, "received": 0}
+```
+
+The job repository computes all four counts in one SQL Server aggregate over `Jobs`, so they reflect the same consistent
+view of committed jobs rather than separate list reads or a separate counter store.
 
 ## Data models
 
@@ -128,3 +141,8 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+Separately, after a job write through `JobService` commits (create, update, assign, status update, or delete), the service
+broadcasts `JobStatusSummaryUpdated(summary)` only to the `admins` group (`ManagerOrAdmin`), not to per-job groups.
+The single argument is the same [four-count `JobStatusSummary` DTO](#job-status-summary) as the HTTP response: a full
+snapshot, not a delta. This event does not replace or change `JobStatusUpdated`.
