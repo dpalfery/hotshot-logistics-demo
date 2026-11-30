@@ -130,6 +130,30 @@ namespace HotshotLogistics.Api.Tests
         }
 
         [Theory]
+        [InlineData(AuthorizationPolicies.Admin, true)]
+        [InlineData(AuthorizationPolicies.Driver, false)]
+        public async Task JoinDashboardUpdates_AcknowledgesOnlyAnAuthorizedDashboard(string role, bool authorized)
+        {
+            GroupRecordingLifetimeManager wire = new();
+            await using WebApplicationFactory<Program> factory = CreateFactory(wire);
+            string connectionToken = await NegotiateAsync(factory, role);
+            using WebSocket socket = await OpenSocketAsync(factory, $"/realtime?id={connectionToken}", role);
+            await HandshakeAsync(socket);
+
+            byte[] invocation = Encoding.UTF8.GetBytes(
+                $"{{\"type\":1,\"invocationId\":\"1\",\"target\":\"JoinDashboardUpdates\",\"arguments\":[]}}{s_recordSeparator}");
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+            await socket.SendAsync(invocation, WebSocketMessageType.Text, true, timeout.Token);
+
+            byte[] buffer = new byte[512];
+            WebSocketReceiveResult result = await socket.ReceiveAsync(buffer, timeout.Token);
+            using JsonDocument completion = JsonDocument.Parse(buffer.AsMemory(0, result.Count - 1));
+            completion.RootElement.GetProperty("invocationId").GetString().Should().Be("1");
+            completion.RootElement.TryGetProperty("error", out _).Should().Be(!authorized);
+            wire.GroupJoins.Count(join => join.Group == RealtimeGroups.Admins).Should().Be(authorized ? 2 : 0);
+        }
+
+        [Theory]
         [InlineData("/realtime", "signed-jwt", "signed-jwt")]
         [InlineData("/api/Job", "signed-jwt", null)]
         public async Task JwtBearer_OutsideDevelopment_TakesTheQueryTokenOnlyOnTheHubPath(

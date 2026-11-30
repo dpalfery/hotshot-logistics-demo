@@ -16,6 +16,8 @@ export interface SignalRMock {
   negotiateAuthorizations(): (string | undefined)[];
   /** The URL of every WebSocket the client opened, in order. */
   socketUrls(): string[];
+  /** Simulate a dropped transport so the client uses its automatic reconnect. */
+  dropConnection(): Promise<void>;
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
 }
@@ -64,6 +66,13 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
       if (!socket.handshakeDone && typeof message === 'string' && message.includes('"protocol"')) {
         socket.handshakeDone = true;
         route.send(`{}${RECORD_SEPARATOR}`);
+      } else if (typeof message === 'string') {
+        for (const frame of message.split(RECORD_SEPARATOR).filter(Boolean)) {
+          const invocation = JSON.parse(frame);
+          if (invocation.type === 1 && invocation.target === 'JoinDashboardUpdates') {
+            route.send(JSON.stringify({ type: 3, invocationId: invocation.invocationId }) + RECORD_SEPARATOR);
+          }
+        }
       }
     });
     route.onClose(() => {
@@ -77,6 +86,12 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
     openConnections: () => open().length,
     negotiateAuthorizations: () => [...negotiateAuthorizations],
     socketUrls: () => sockets.map(socket => socket.route.url()),
+    async dropConnection() {
+      const socket = open().at(-1);
+      if (!socket) throw new Error('No open SignalR connection to drop');
+      socket.closed = true;
+      await socket.route.close({ code: 1011, reason: 'Connection lost' });
+    },
     invoke(target, ...args) {
       const socket = open().at(-1);
       if (!socket) {

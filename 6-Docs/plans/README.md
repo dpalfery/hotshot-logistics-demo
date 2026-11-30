@@ -13,10 +13,10 @@ Sequenced implementation work: what will be done, in what order, and how it will
 verified. A plan is a record of intent rather than current guidance — retrieval
 demotes it accordingly, and it is archived once closed.
 
-`Archived` plans are
-historical records, not implementation authority; a new plan appears here as `Draft`,
-`Ready`, `In progress`, or `Blocked` only while it is open, and it moves to the archived
-row below — with its implementation reference and archive date — when it closes.
+`Archived` plans are historical records, not implementation authority. A new plan
+appears here as `Draft`, `Ready`, `In progress`, `Blocked`, or `Review required` while
+open. Completed plans move to the [archived plan inventory](../archive/plans/README.md),
+which records the archive date and links to the delivered documentation.
 
 | Plan | Status | Goal | Implementation reference | Archive date |
 |---|---|---|---|---|

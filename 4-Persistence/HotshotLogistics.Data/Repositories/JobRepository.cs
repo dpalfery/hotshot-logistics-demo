@@ -248,6 +248,34 @@ namespace HotshotLogistics.Data.Repositories
             return (int)await command.ExecuteScalarAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task<JobStatusSummary> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            // Hold a shared table lock for the statement so a concurrent write cannot change the rows mid-scan.
+            string query = $"""
+                SELECT COUNT_BIG(CASE WHEN Status = @Pending THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @Assigned THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @EnRoute THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @Received THEN 1 END)
+                FROM {GetTableName()} WITH (TABLOCK, HOLDLOCK)
+                """;
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.Add("@Pending", SqlDbType.Int).Value = (int)JobStatus.Pending;
+            command.Parameters.Add("@Assigned", SqlDbType.Int).Value = (int)JobStatus.Assigned;
+            command.Parameters.Add("@EnRoute", SqlDbType.Int).Value = (int)JobStatus.EnRoute;
+            command.Parameters.Add("@Received", SqlDbType.Int).Value = (int)JobStatus.Received;
+
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                throw new DataException("The job status aggregate did not return a row.");
+            }
+
+            return new JobStatusSummary(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3));
+        }
+
         public async Task<IEnumerable<Job>> GetByDriverIdAsync(int driverId,
             CancellationToken cancellationToken = default)
         {

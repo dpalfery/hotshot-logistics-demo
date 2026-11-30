@@ -18,6 +18,8 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_summaryBroadcastLock = new(1, 1);
+
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -94,6 +96,7 @@ namespace HotshotLogistics.Application.Services
             job.Tracking.IsActive = false;
 
             Job createdJob = await _jobRepository.CreateJobAsync(job, cancellationToken);
+            await BroadcastSummaryAsync();
 
             // Send notification for job creation
             try
@@ -163,9 +166,13 @@ namespace HotshotLogistics.Application.Services
             jobDetails.UpdatedAt = DateTime.UtcNow;
             Job? updatedJob = await _jobRepository.UpdateJobAsync(id, jobDetails, cancellationToken);
 
-            if (updatedJob != null && updatedJob.Status != previousStatus)
+            if (updatedJob != null)
             {
-                await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                await BroadcastSummaryAsync();
+                if (updatedJob.Status != previousStatus)
+                {
+                    await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
+                }
             }
 
             _logger.LogInformation("Job updated successfully with ID: {JobId}", id);
@@ -195,6 +202,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastSummaryAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -237,6 +245,7 @@ namespace HotshotLogistics.Application.Services
                 throw new InvalidOperationException($"Failed to update job {jobId}");
             }
 
+            await BroadcastSummaryAsync();
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
 
             // Send notification to driver
@@ -293,6 +302,7 @@ namespace HotshotLogistics.Application.Services
                 throw new InvalidOperationException($"Failed to update job {jobId}");
             }
 
+            await BroadcastSummaryAsync();
             await BroadcastStatusAsync(updatedJob.Id, updatedJob.Status);
 
             // Send notifications for status changes
@@ -710,6 +720,25 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+        }
+
+        private async Task BroadcastSummaryAsync()
+        {
+            // Keep the read and send ordered across concurrent writes handled by this SignalR host.
+            await s_summaryBroadcastLock.WaitAsync();
+            try
+            {
+                JobStatusSummary summary = await _jobRepository.GetJobStatusSummaryAsync();
+                await _realtimeService.BroadcastJobStatusSummary(summary);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to publish job status counts after a job was saved");
+            }
+            finally
+            {
+                s_summaryBroadcastLock.Release();
             }
         }
 

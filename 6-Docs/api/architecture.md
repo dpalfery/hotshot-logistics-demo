@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-29
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,32 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status counts
+
+`GET /api/job/summary/status-counts` is available to authenticated callers in any of the Admin, Manager, or Driver
+roles. It returns HTTP 200 and a count-only JSON object, not job records or pagination metadata:
+
+```json
+{
+  "pending": 4,
+  "assigned": 2,
+  "enRoute": 1,
+  "received": 0
+}
+```
+
+All four fields are non-negative integer counts and are always present, including zero for any status with no jobs.
+The counts cover the same stored `Jobs` as the unfiltered job list, across all pages. A single SQL aggregation statement
+reads all four buckets at one consistent point. A shared table lock protects the scan for that statement only:
+concurrent writes can wait while it runs, but it does not require snapshot isolation, separate count storage, or a
+database migration.
+
+### Job status integrity
+
+Job mutations reject undefined status enum values, so new writes cannot add jobs outside the four buckets. Tracking
+location updates persist in the location repository without rewriting the full job row, so a location update cannot
+restore a stale status over a concurrent job status change.
 
 ## Data models
 
@@ -120,11 +146,19 @@ WebSocket cannot set the `Authorization` header, so on this path the JWT bearer 
 `Test` scheme with the token `test-token`) also reads the token from the `access_token` query value.
 
 On connect the hub adds a caller that satisfies `ManagerOrAdmin` to the `admins` group (`RealtimeGroups.Admins`); other
-authenticated callers stay connected without it. A reconnect is a new connection and is added again.
+authenticated callers stay connected without it. On initial connection and after reconnect, an Admin or Manager can
+invoke `JoinDashboardUpdates` and await successful completion as acknowledgement of group membership before reading
+the HTTP snapshot.
 
-`JobService` calls `IRealtimeService.BroadcastJobStatusUpdate` once for each of: job created (`Pending`), update that
+After a successful job creation, update (including assignment and status changes), or deletion, the host publishes
+`JobStatusSummaryUpdated` only to `admins`. The event carries the full [job status counts](#job-status-counts) object,
+not a delta. A Driver can read the HTTP summary but does not receive this group event by virtue of the Driver role.
+Summary reads and sends are serialized within each API host so its concurrent publications do not send older snapshots
+after newer ones. This is not a cross-host ordering or delivery guarantee; no infrastructure or SignalR backplane
+changes are involved. A summary read or send failure is logged and does not undo a saved job change.
+
+The existing per-job event is unchanged. `JobService` calls `IRealtimeService.BroadcastJobStatusUpdate` once for each of: job created (`Pending`), update that
 changes the status, driver assigned (`Assigned`), and every status update (start, deliver, receive). `RealtimeService`
 sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The change is already saved when it is sent, so
-a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
-by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
-reach the group.
+a send failure is logged as a warning and does not fail the request. `RealtimeBroadcastWireTests` uses the real hub
+context to check the event names, payloads, and groups.
