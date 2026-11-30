@@ -48,18 +48,28 @@ namespace HotshotLogistics.Tests.Jobs
         {
             Job stored = NewJob(JobStatus.Pending);
             Job changes = NewJob(JobStatus.EnRoute, stored.Id);
+            JobStatusSummary summary = new(0, 3, 5, 2);
+            bool saved = false;
             _jobRepository.Setup(r => r.GetJobByIdAsync(stored.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(stored);
             _jobRepository.Setup(r => r.UpdateJobAsync(stored.Id, changes, It.IsAny<CancellationToken>()))
+                .Callback(() => saved = true)
                 .ReturnsAsync(changes);
+            _jobRepository.Setup(r => r.GetStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() =>
+                {
+                    Assert.True(saved);
+                    return summary;
+                });
 
             await _service.UpdateJobAsync(stored.Id, changes);
 
             VerifyBroadcastOnce(stored.Id, JobStatus.EnRoute);
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummary(summary), Times.Once);
         }
 
         [Fact]
-        public async Task UpdateJobAsync_WhenTheStatusIsUnchanged_BroadcastsNothing()
+        public async Task UpdateJobAsync_WhenTheStatusIsUnchanged_DoesNotBroadcastJobStatusUpdated()
         {
             Job stored = NewJob(JobStatus.Assigned);
             Job changes = NewJob(JobStatus.Assigned, stored.Id);

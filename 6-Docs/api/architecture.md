@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-29
 code-refs:
   - JobController
   - TestAuthHandler
@@ -16,6 +16,8 @@ code-refs:
   - HealthCheckExtensions
   - RateLimitingExtensions
   - TelemetryExtensions
+api-endpoints:
+  - GET /api/Job/status/summary
 ---
 
 # API architecture
@@ -55,6 +57,20 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status summary
+
+`JobController` exposes `GET /api/Job/status/summary`. The generated OpenAPI document describes its `200 OK`
+response as a `JobStatusSummary` JSON object with exactly four 64-bit integer counts: `pending`, `assigned`,
+`enRoute`, and `received`. Each field is present, including when its value is zero. The endpoint takes no filters
+or pagination and returns no job records or IDs.
+
+All four counts come from one consistent snapshot of the SQL Server `Jobs` table. A single serializable aggregate
+keeps concurrent writes from splitting the counts across different snapshots; there is no separate counter store.
+
+The `JobStatusSummaryReader` policy allows authenticated admins, managers, and drivers to read these platform-wide
+counts. It does not broaden permissions on job records: for example, listing jobs still requires `ManagerOrAdmin`,
+and fetching a job by ID still uses `OwnResource`.
 
 ## Data models
 
@@ -128,3 +144,15 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+### Job status summary updates
+
+After `JobService` commits a create, update, assignment, status change, or deletion, it reads a fresh
+[job status summary](#job-status-summary) and publishes `JobStatusSummaryUpdated` with that counts-only object.
+Only the `admins` group receives this event, not per-job tracking groups. Publication is best effort: a snapshot
+or delivery failure is logged and does not undo or fail the saved write.
+
+Admin and manager clients can invoke `SubscribeToJobStatusSummary` on `/realtime` to confirm that their current
+connection is in `admins`. The overview normally confirms membership before its first read and again on reconnect;
+see the [dashboard's startup fallback](../admin-dashboard/architecture.md#overview-job-status-cards).
+Driver access to the HTTP counts does not grant hub group membership.

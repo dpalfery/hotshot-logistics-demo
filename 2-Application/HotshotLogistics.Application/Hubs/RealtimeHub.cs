@@ -74,6 +74,13 @@ namespace HotshotLogistics.Application.Hubs
             await base.OnDisconnectedAsync(exception);
         }
 
+        /// <summary>Ensures the dashboard is subscribed before it requests its initial or reconnect snapshot.</summary>
+        [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
+        public Task SubscribeToJobStatusSummary()
+        {
+            return Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Admins);
+        }
+
         /// <summary>
         ///     Broadcast job status update to all connected clients tracking the job
         /// </summary>

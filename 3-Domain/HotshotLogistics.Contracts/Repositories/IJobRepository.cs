@@ -14,6 +14,9 @@ namespace HotshotLogistics.Contracts.Repositories
         /// <returns>A collection of all jobs.</returns>
         Task<IEnumerable<Job>> GetJobsAsync(CancellationToken cancellationToken = default);
 
+        /// <summary>Counts all jobs by status in one consistent read.</summary>
+        Task<JobStatusSummary> GetStatusSummaryAsync(CancellationToken cancellationToken = default);
+
         /// <summary>
         ///     Gets a job by its identifier.
         /// </summary>
