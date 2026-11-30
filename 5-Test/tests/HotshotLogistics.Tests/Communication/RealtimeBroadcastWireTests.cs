@@ -42,6 +42,17 @@ namespace HotshotLogistics.Tests.Communication
         }
 
         [Fact]
+        public async Task BroadcastJobStatusSummary_DeliversOneCompleteSnapshotToTheAdminsGroup()
+        {
+            JobStatusSummaryDto summary = new(3, 0, 5, 2);
+
+            await _service.BroadcastJobStatusSummary(summary);
+
+            _wire.Sent.Should().ContainSingle()
+                .Which.Should().Be(new RecordedSend("admins", "JobStatusSummaryUpdated", [summary]));
+        }
+
+        [Fact]
         public async Task BroadcastJobStatusUpdate_AlsoDeliversToTheJobGroupAndNowhereElse()
         {
             await _service.BroadcastJobStatusUpdate("job-42", JobStatus.Received);

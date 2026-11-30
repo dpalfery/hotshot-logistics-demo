@@ -18,6 +18,8 @@ historical records, not implementation authority; a new plan appears here as `Dr
 `Ready`, `In progress`, or `Blocked` only while it is open, and it moves to the archived
 row below — with its implementation reference and archive date — when it closes.
 
+See the [archived plan inventory](../archive/plans/README.md) for recent closeouts.
+
 | Plan | Status | Goal | Implementation reference | Archive date |
 |---|---|---|---|---|
 | [.NET 10 upgrade and dependency refresh](../archive/plans/dotnet-10-upgrade.md) | Archived | Upgrade all 12 projects from `net8.0` to `net10.0` with .NET 10 SDK pinning (`global.json` + the CI SDK pins), refresh the application's NuGet and npm dependencies per its decision ledger, and update the documented stack facts. | [`6-Docs/technology-stack.md`](../technology-stack.md) · [`6-Docs/devops/ci-cd-pipelines.md`](../devops/ci-cd-pipelines.md) · [`6-Docs/devops/deployment-architecture.md`](../devops/deployment-architecture.md) · [`6-Docs/api/onboarding.md`](../api/onboarding.md) · [`6-Docs/dbsetup/architecture.md`](../dbsetup/architecture.md) · [`6-Docs/dbsetup/onboarding.md`](../dbsetup/onboarding.md) · [`6-Docs/catalog.md`](../catalog.md) · `6-Docs/rules/aspnet-core-practices.md` (removed) · `6-Docs/rules/validation.md` (removed) · [`6-Docs/admin-dashboard/AZURE_AD_SETUP.md`](../admin-dashboard/AZURE_AD_SETUP.md) · [`6-Docs/admin-dashboard/architecture.md`](../admin-dashboard/architecture.md) · [`6-Docs/admin-dashboard/onboarding.md`](../admin-dashboard/onboarding.md) · [`6-Docs/todo/README.md`](../todo/README.md) · root [`README.md`](../../README.md) · component READMEs under `0-Base`, `2-Application`, `3-Domain`, `7-Deployment` | 2026-11-10 |

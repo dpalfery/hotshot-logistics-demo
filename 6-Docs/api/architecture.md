@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-28
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,17 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status summary
+
+`GET /api/job/status-summary` allows authenticated callers with any of the `Admin`, `Manager`, or `Driver` roles.
+It returns `200 OK` with four nonnegative integers under the camel-case keys `pending`, `assigned`, `enRoute`, and
+`received`. All four are always present, including `0` for a status with no jobs. The counts cover all stored jobs,
+not just jobs assigned to the caller or jobs on one page. The response contains no job records.
+
+The four counts come from one conditional SQL aggregate over `Jobs`, so they describe the same point in time even
+when jobs are being written. The API and the [realtime event](#realtime-hub) use that same aggregate; there are no
+separate per-status reads, stored counters, or other sources of truth.
 
 ## Data models
 
@@ -128,3 +139,9 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+Separately, after saving a job creation, a status-changing edit, a driver assignment, a status update, or a successful
+job deletion, `JobService` publishes `JobStatusSummaryUpdated` to `admins` only. Its single argument is the full
+[job status summary](#job-status-summary), in the same JSON shape as the GET response, not a delta or a job record.
+A failure to read or send the summary is logged without failing the saved job operation. Drivers can read the HTTP
+summary, but the Driver role alone does not grant access to this push.
