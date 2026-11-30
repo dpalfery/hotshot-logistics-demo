@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-11-28
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,20 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status summary
+
+`GET /api/job/status-summary` requires an authenticated `Admin`, `Manager`, or `Driver`. It returns
+`200 OK` with exactly four nonnegative integer counts across all jobs, including zeros:
+
+```json
+{"pending": 0, "assigned": 2, "enRoute": 1, "received": 4}
+```
+
+One aggregate statement over the existing `Jobs` table uses consistent locking, so concurrent inserts,
+deletes, or status changes cannot skew the four counts within a snapshot. The response has the same
+shape regardless of the number of job rows; it does not return job records or require client-side
+counting. For live snapshots, see [Job status summary updates](#job-status-summary-updates).
 
 ## Data models
 
@@ -128,3 +142,15 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+### Job status summary updates
+
+After a successful job creation, deletion, or status-changing write, the server sends
+`JobStatusSummaryUpdated` to the existing `admins` group (`Admin` and `Manager` only). The event
+carries one complete post-write [job status summary](#job-status-summary), not a delta. Existing
+job events, including `JobStatusUpdated(jobId, status)`, keep their contracts.
+
+Within one API process, summary publications are ordered so that overlapping writes do not cause
+an older snapshot to be published after a newer one. There is no cross-process ordering guarantee.
+Publication is best effort: a failure is logged as a warning and does not undo the saved write or
+turn it into a failed request.

@@ -7,6 +7,11 @@ namespace HotshotLogistics.Contracts.Services
 {
     public interface IJobService
     {
+        /// <summary>
+        ///     Gets one consistent count of jobs in each status.
+        /// </summary>
+        Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default);
+
         Task<IEnumerable<Job>> GetJobsAsync(CancellationToken cancellationToken = default);
 
         /// <summary>

@@ -1,16 +1,27 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Hourglass, ClipboardList, Truck, Inbox } from 'lucide-react';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
 import { apiService } from '@/services/api';
+import { jobStatusSummarySchema } from '@/services/job-status-summary';
 import { SignalRService } from '@/services/signalr';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
 
+const summaryKey = ['job-status-summary'] as const;
+const statusCards = [
+  { key: 'pending', label: 'Pending', Icon: Hourglass, color: 'bg-[#3B82F6]' },
+  { key: 'assigned', label: 'Assigned', Icon: ClipboardList, color: 'bg-[#0EA5E9]' },
+  { key: 'enRoute', label: 'EnRoute', Icon: Truck, color: 'bg-[#0284C7]' },
+  { key: 'received', label: 'Received', Icon: Inbox, color: 'bg-[#0369A1]' },
+] as const;
+
 export function DashboardOverview() {
   const queryClient = useQueryClient();
+  const [summaryListening, setSummaryListening] = useState(false);
 
   const jobsQuery = useQuery({
     queryKey: ['jobs'],
@@ -65,9 +76,35 @@ export function DashboardOverview() {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
+    const unsubscribeSummary = service.subscribeToJobStatusSummary(data => {
+      const summary = jobStatusSummarySchema.safeParse(data);
+      if (!summary.success) {
+        console.error('Invalid job status summary received via SignalR', summary.error);
+        return;
+      }
+
+      // Do not let an older HTTP response replace a snapshot that just arrived over SignalR.
+      void queryClient.cancelQueries({ queryKey: summaryKey });
+      queryClient.setQueryData(summaryKey, summary.data);
+    }, () => {
+      void queryClient.invalidateQueries({ queryKey: summaryKey });
+    });
+    setSummaryListening(true);
+    return () => {
+      service.offJobStatusUpdated(refreshJobs);
+      unsubscribeSummary();
+    };
   }, [queryClient]);
   const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
+
+  const summaryQuery = useQuery({
+    queryKey: summaryKey,
+    queryFn: ({ signal }) => apiService.getJobStatusSummary(signal),
+    enabled: summaryListening || liveUpdatesFailed,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
@@ -139,6 +176,24 @@ export function DashboardOverview() {
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <section aria-label="Jobs by status" aria-busy={summaryQuery.isPending}>
+              {summaryQuery.isError && (
+                <p role="alert" className="mb-2 text-sm text-red-600">Unable to load job status counts.</p>
+              )}
+              <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {statusCards.map(({ key, label, Icon, color }) => (
+                  <StatCard
+                    key={key}
+                    label={label}
+                    icon={<Icon className="h-4 w-4 text-white" />}
+                    iconClassName={color}
+                    testId={`status-${key}`}
+                    stat={statFor(summaryQuery, summary => summary[key])}
+                  />
+                ))}
+              </dl>
+            </section>
 
             <RecentJobs state={recentJobs} />
 
