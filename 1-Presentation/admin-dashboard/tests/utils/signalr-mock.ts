@@ -91,6 +91,7 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
       if (!socket) {
         throw new Error('No open SignalR connection to disconnect');
       }
+      socket.closed = true;
       socket.route.close({ code: 1001, reason: 'Test connection loss' });
     },
   };

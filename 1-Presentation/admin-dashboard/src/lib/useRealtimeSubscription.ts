@@ -20,9 +20,9 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
     // StrictMode runs this effect, its cleanup and this effect again: a connection attempt that
     // the cleanup has already cancelled must not register handlers or report a failure
     let cancelled = false;
-    let unsubscribe: (() => void) | undefined;
 
     activeSubscribers += 1;
+    const unsubscribe = subscribe(signalRService);
 
     const connect = async () => {
       try {
@@ -36,7 +36,6 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
           return;
         }
         setConnectionFailed(false);
-        unsubscribe = subscribe(signalRService);
       } catch (error) {
         if (cancelled) return;
         console.error('Failed to connect to SignalR:', error);
@@ -48,7 +47,7 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
 
     return () => {
       cancelled = true;
-      unsubscribe?.();
+      unsubscribe();
       activeSubscribers -= 1;
       if (activeSubscribers > 0) return;
 

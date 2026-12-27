@@ -64,7 +64,7 @@ Controller request and response types are `sealed record` types with `init` prop
 
 ### Job status summary contract
 
-`GET /api/job/status-summary` is the fixed-size job API capability for clients that need pipeline counts without
+`GET /api/job/summary/status` is the fixed-size job API capability for clients that need pipeline counts without
 loading job records. It requires `ManagerOrAdmin` and returns:
 
 ```json
@@ -77,9 +77,9 @@ loading job records. It requires `ManagerOrAdmin` and returns:
 ```
 
 Every property is a non-negative integer and a status with no jobs remains present with a value of zero. One
-conditional aggregate reads the `Jobs` table and calculates all four values from a single database statement, so the
-counts describe one moment and their sum is the total job count. The response shape and payload category do not grow
-with the number of stored jobs.
+conditional aggregate reads the `Jobs` table inside a serializable transaction and calculates all four values from a
+single database statement, so the counts describe one committed moment and their sum is the total job count. The
+response shape and payload category do not grow with the number of stored jobs.
 
 ## Error handling
 
@@ -145,8 +145,10 @@ authenticated callers stay connected without it. A reconnect is a new connection
 changes the status, driver assigned (`Assigned`), and every status update (start, deliver, receive). `RealtimeService`
 sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. After a saved create, delete, assignment, or
 status change, it also reads one fresh status summary from the repository and sends
-`JobStatusSummaryUpdated(summary)` to `admins`. The summary contains only the four integer counts from the contract
-above; dashboards consume that payload directly instead of requesting the endpoint after every event. The change is
-already saved when either event is sent, so a send failure is logged as a warning and does not fail the request.
-`ISignalRClientWrapper` finds typed client methods by name through reflection, and the broadcast integration tests
-prove the method names and arguments reach the group.
+`JobStatusSummaryUpdated(summary)` to `admins`. The realtime payload carries the four integer counts from the contract
+plus a database-generated UTC snapshot time used to discard late-arriving older snapshots; the HTTP response remains
+counts-only. Dashboards consume that payload directly instead of requesting the endpoint after every event. The change
+is already saved when either event is sent, so a send failure is logged as a warning and does not fail the request.
+`ISignalRClientWrapper` finds typed client methods by name through reflection. `RealtimeBroadcastWireTests` exercises
+that production proxy into a recording hub lifetime manager, while the HTTP integration tests verify the counts read
+after a saved mutation and the arguments passed into the broadcast service.

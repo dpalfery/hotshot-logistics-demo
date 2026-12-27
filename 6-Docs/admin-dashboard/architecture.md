@@ -32,7 +32,7 @@ flowchart LR
   apiClient --> api
 ```
 
-TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR connects to the API `/realtime` hub for live updates: `useRealtimeSubscription` (`src/lib`) opens the connection while a view is mounted and registers its handlers, and the event names live in `src/services/signalr-events.ts`. The hub refuses anonymous clients, so the client sends the same token as the API calls (`accessTokenFactory`). The server sends `JobStatusUpdated` to the `admins` group, which the hub adds managers and admins to when they connect; the overview refetches its job-list and active-count queries on it. The separate `JobStatusSummaryUpdated` event carries all four counts and updates the cached summary without another request. The overview re-reads only the summary after SignalR reconnects, and says when the initial live connection cannot be opened.
+TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR connects to the API `/realtime` hub for live updates: `useRealtimeSubscription` (`src/lib`) registers handlers before opening the connection while a view is mounted, and the event names live in `src/services/signalr-events.ts`. The hub refuses anonymous clients, so the client sends the same token as the API calls (`accessTokenFactory`). The server sends `JobStatusUpdated` to the `admins` group, which the hub adds managers and admins to when they connect; the overview refetches its job-list and active-count queries on it. The separate `JobStatusSummaryUpdated` event carries all four counts and a snapshot time, cancels any older in-flight summary request, discards older pushes, and updates the cache without another request. The overview also reconciles the summary after initial connection and re-reads it after SignalR reconnects, and says when the initial live connection cannot be opened.
 
 ## Components and interfaces
 
@@ -52,7 +52,7 @@ TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR conne
 
 ## Data models
 
-Shared TypeScript types live in `src/types`. They mirror API DTOs; the API remains the source of truth. `JobStatus` is the server's `Pending`, `Assigned`, `EnRoute` and `Received`; the API sends it as a number and `apiService` converts it. `JobStatusSummary` is the four-field response from `GET /api/job/status-summary`. The other enums are not converted yet ([wire types todo](../todo/admin-dashboard-api-wire-types.md)).
+Shared TypeScript types live in `src/types`. They mirror API DTOs; the API remains the source of truth. `JobStatus` is the server's `Pending`, `Assigned`, `EnRoute` and `Received`; the API sends it as a number and `apiService` converts it. `JobStatusSummary` is the four-field response from `GET /api/job/summary/status`. The other enums are not converted yet ([wire types todo](../todo/admin-dashboard-api-wire-types.md)).
 
 ## Error handling
 

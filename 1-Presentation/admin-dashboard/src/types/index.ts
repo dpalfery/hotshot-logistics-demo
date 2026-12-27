@@ -37,6 +37,7 @@ export interface JobStatusSummary {
   assigned: number;
   enRoute: number;
   received: number;
+  generatedAtUtc?: string;
 }
 
 export enum JobPriority {

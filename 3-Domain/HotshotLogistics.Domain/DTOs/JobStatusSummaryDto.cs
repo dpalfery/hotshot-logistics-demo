@@ -12,5 +12,7 @@ namespace HotshotLogistics.Domain.DTOs
         public int EnRoute { get; init; }
 
         public int Received { get; init; }
+
+        public DateTime GeneratedAtUtc { get; init; }
     }
 }

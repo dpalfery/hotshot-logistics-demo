@@ -57,7 +57,7 @@ namespace HotshotLogistics.IntegrationTests
             JobStatusSummaryDto before = await GetSummaryAsync();
             await CreateOwnJobAsync("summary");
 
-            using HttpResponseMessage response = await Client.GetAsync("/api/Job/status-summary");
+            using HttpResponseMessage response = await Client.GetAsync("/api/Job/summary/status");
 
             response.EnsureSuccessStatusCode();
             string json = await response.Content.ReadAsStringAsync();
@@ -76,7 +76,7 @@ namespace HotshotLogistics.IntegrationTests
 
         private async Task<JobStatusSummaryDto> GetSummaryAsync()
         {
-            using HttpResponseMessage response = await Client.GetAsync("/api/Job/status-summary");
+            using HttpResponseMessage response = await Client.GetAsync("/api/Job/summary/status");
             response.EnsureSuccessStatusCode();
             JobStatusSummaryDto? summary = await response.Content.ReadFromJsonAsync<JobStatusSummaryDto>();
             Assert.NotNull(summary);

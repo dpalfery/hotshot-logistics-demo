@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
 import { apiService, parseJobStatusSummary } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
+import { JobStatusSummary } from '@/types';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
 import { JobStatusCards, JobStatusSummaryState } from './JobStatusCards';
@@ -71,9 +72,17 @@ export function DashboardOverview() {
       void queryClient.invalidateQueries({ queryKey: ['jobs'], exact: true });
       void queryClient.invalidateQueries({ queryKey: ['jobs', 'active-count'], exact: true });
     };
-    const updateSummary = (payload: unknown) => {
+    const updateSummary = async (payload: unknown) => {
       try {
-        const summary = parseJobStatusSummary(payload);
+        const summary = parseJobStatusSummary(payload, true);
+        await queryClient.cancelQueries({ queryKey: ['jobs', 'status-summary'], exact: true });
+        const current = queryClient.getQueryData<JobStatusSummary>(['jobs', 'status-summary']);
+        if (
+          current?.generatedAtUtc &&
+          Date.parse(summary.generatedAtUtc!) <= Date.parse(current.generatedAtUtc)
+        ) {
+          return;
+        }
         queryClient.setQueryData(['jobs', 'status-summary'], summary);
       } catch (error) {
         console.error('Invalid job status summary received from SignalR:', error);
@@ -83,13 +92,16 @@ export function DashboardOverview() {
     const refreshSummaryAfterReconnect = () => {
       void queryClient.invalidateQueries({ queryKey: ['jobs', 'status-summary'], exact: true });
     };
+    const refreshSummaryAfterConnect = refreshSummaryAfterReconnect;
 
     service.onJobStatusUpdated(refreshJobs);
     service.onJobStatusSummaryUpdated(updateSummary);
+    service.onConnected(refreshSummaryAfterConnect);
     service.onReconnected(refreshSummaryAfterReconnect);
     return () => {
       service.offJobStatusUpdated(refreshJobs);
       service.offJobStatusSummaryUpdated(updateSummary);
+      service.offConnected(refreshSummaryAfterConnect);
       service.offReconnected(refreshSummaryAfterReconnect);
     };
   }, [queryClient]);

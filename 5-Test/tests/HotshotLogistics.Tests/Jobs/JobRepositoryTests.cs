@@ -288,14 +288,34 @@ namespace HotshotLogistics.Tests.Jobs
         public async Task GetJobStatusSummaryAsync_ReturnsAZeroInclusiveSnapshotOfStoredJobs()
         {
             JobStatusSummaryDto before = await _jobRepository.GetJobStatusSummaryAsync();
-            await CreateTestJobsAsync();
+            foreach (JobStatus status in Enum.GetValues<JobStatus>())
+            {
+                string id = $"status-summary-{Guid.NewGuid():N}";
+                _cleanup.TrackJob(id);
+                await _jobRepository.CreateJobAsync(new Job
+                {
+                    Id = id,
+                    CustomerId = _customerId,
+                    Title = $"Summary {status} {_customerId}",
+                    PickupLocation = new Location { Address = "123 Test St" },
+                    DeliveryLocation = new Location { Address = "456 Test Ave" },
+                    Status = status,
+                    Priority = JobPriority.Medium,
+                    Amount = 100m,
+                    EstimatedDeliveryTime = DateTime.UtcNow.AddHours(4),
+                    ScheduledPickupTime = DateTime.UtcNow.AddHours(1),
+                    CreatedAt = DateTime.UtcNow,
+                    Pricing = new PricingDetails { TotalAmount = 100m }
+                });
+            }
 
             JobStatusSummaryDto result = await _jobRepository.GetJobStatusSummaryAsync();
 
-            result.Pending.Should().Be(before.Pending + 2);
+            result.Pending.Should().Be(before.Pending + 1);
             result.Assigned.Should().Be(before.Assigned + 1);
-            result.EnRoute.Should().Be(before.EnRoute);
-            result.Received.Should().Be(before.Received);
+            result.EnRoute.Should().Be(before.EnRoute + 1);
+            result.Received.Should().Be(before.Received + 1);
+            result.GeneratedAtUtc.Should().NotBe(default);
             result.Pending.Should().BeGreaterThanOrEqualTo(0);
             result.Assigned.Should().BeGreaterThanOrEqualTo(0);
             result.EnRoute.Should().BeGreaterThanOrEqualTo(0);

@@ -153,7 +153,7 @@ namespace HotshotLogistics.Api.Controllers
         /// </summary>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The count for each job status.</returns>
-        [HttpGet("status-summary")]
+        [HttpGet("summary/status")]
         [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
         [ProducesResponseType(typeof(JobStatusSummaryResponse), StatusCodes.Status200OK)]
         public async Task<ActionResult<JobStatusSummaryResponse>> GetJobStatusSummary(

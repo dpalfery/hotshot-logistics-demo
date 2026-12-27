@@ -80,7 +80,11 @@ namespace HotshotLogistics.IntegrationTests
             VerifyAdminSendOnce(job.Id, status);
             JobStatusSummaryDto summary = VerifySummarySentOnce();
             JobStatusSummaryDto apiSummary = await GetSummaryAsync();
-            Assert.Equal(apiSummary, summary);
+            Assert.Equal(apiSummary.Pending, summary.Pending);
+            Assert.Equal(apiSummary.Assigned, summary.Assigned);
+            Assert.Equal(apiSummary.EnRoute, summary.EnRoute);
+            Assert.Equal(apiSummary.Received, summary.Received);
+            Assert.NotEqual(default, summary.GeneratedAtUtc);
         }
 
         [Fact]
@@ -123,7 +127,7 @@ namespace HotshotLogistics.IntegrationTests
 
         private async Task<JobStatusSummaryDto> GetSummaryAsync()
         {
-            using HttpResponseMessage response = await _client.GetAsync("/api/Job/status-summary");
+            using HttpResponseMessage response = await _client.GetAsync("/api/Job/summary/status");
             response.EnsureSuccessStatusCode();
             JobStatusSummaryDto? summary = await response.Content.ReadFromJsonAsync<JobStatusSummaryDto>();
             Assert.NotNull(summary);
