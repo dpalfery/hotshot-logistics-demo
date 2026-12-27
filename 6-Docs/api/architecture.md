@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-12-27
 code-refs:
   - JobController
   - TestAuthHandler
@@ -61,6 +61,25 @@ Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and com
 Controller request and response types are `sealed record` types with `init` properties under `Models/` (namespace
 `HotshotLogistics.Api.Models`); shared DTOs live in Domain. Persistence uses native ADO.NET. See the
 [data access layer coding standard](../standards/data-access-layer/data-access-layer.standards.md).
+
+### Job status summary contract
+
+`GET /api/job/status-summary` is the fixed-size job API capability for clients that need pipeline counts without
+loading job records. It requires `ManagerOrAdmin` and returns:
+
+```json
+{
+  "pending": 0,
+  "assigned": 0,
+  "enRoute": 0,
+  "received": 0
+}
+```
+
+Every property is a non-negative integer and a status with no jobs remains present with a value of zero. One
+conditional aggregate reads the `Jobs` table and calculates all four values from a single database statement, so the
+counts describe one moment and their sum is the total job count. The response shape and payload category do not grow
+with the number of stored jobs.
 
 ## Error handling
 
@@ -124,7 +143,10 @@ authenticated callers stay connected without it. A reconnect is a new connection
 
 `JobService` calls `IRealtimeService.BroadcastJobStatusUpdate` once for each of: job created (`Pending`), update that
 changes the status, driver assigned (`Assigned`), and every status update (start, deliver, receive). `RealtimeService`
-sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The change is already saved when it is sent, so
-a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
-by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
-reach the group.
+sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. After a saved create, delete, assignment, or
+status change, it also reads one fresh status summary from the repository and sends
+`JobStatusSummaryUpdated(summary)` to `admins`. The summary contains only the four integer counts from the contract
+above; dashboards consume that payload directly instead of requesting the endpoint after every event. The change is
+already saved when either event is sent, so a send failure is logged as a warning and does not fail the request.
+`ISignalRClientWrapper` finds typed client methods by name through reflection, and the broadcast integration tests
+prove the method names and arguments reach the group.

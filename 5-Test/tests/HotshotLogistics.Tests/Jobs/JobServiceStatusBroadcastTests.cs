@@ -108,6 +108,53 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         [Fact]
+        public async Task UpdateJobStatusAsync_BroadcastsTheRefreshedSummaryFromStorage()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            JobStatusSummaryDto summary = new()
+            {
+                Pending = 1,
+                Assigned = 2,
+                EnRoute = 3,
+                Received = 0
+            };
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.GetJobStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(summary);
+
+            await _service.UpdateJobStatusAsync(job.Id, JobStatus.EnRoute);
+
+            _jobRepository.Verify(r => r.GetJobStatusSummaryAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummaryUpdate(summary), Times.Once);
+        }
+
+        [Fact]
+        public async Task UpdateJobStatusAsync_WhenTheSummaryBroadcastFails_StillReturnsTheSavedJob()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            JobStatusSummaryDto summary = new()
+            {
+                Pending = 0,
+                Assigned = 0,
+                EnRoute = 1,
+                Received = 0
+            };
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.GetJobStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(summary);
+            _realtimeService.Setup(r => r.BroadcastJobStatusSummaryUpdate(summary))
+                .ThrowsAsync(new InvalidOperationException("hub unavailable"));
+
+            Job result = await _service.UpdateJobStatusAsync(job.Id, JobStatus.EnRoute);
+
+            result.Should().BeSameAs(job);
+        }
+
+        [Fact]
         public async Task UpdateJobStatusAsync_WhenTheJobCannotBeSaved_BroadcastsNothing()
         {
             Job job = NewJob(JobStatus.Pending);
