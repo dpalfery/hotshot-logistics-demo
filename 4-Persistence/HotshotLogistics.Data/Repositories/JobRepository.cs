@@ -248,6 +248,34 @@ namespace HotshotLogistics.Data.Repositories
             return (int)await command.ExecuteScalarAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task<JobStatusSummaryDto> GetStatusSummaryAsync(
+            CancellationToken cancellationToken = default)
+        {
+            string query = $@"
+                SELECT
+                    COUNT(CASE WHEN Status = @PendingStatus THEN 1 END) AS Pending,
+                    COUNT(CASE WHEN Status = @AssignedStatus THEN 1 END) AS Assigned,
+                    COUNT(CASE WHEN Status = @EnRouteStatus THEN 1 END) AS EnRoute,
+                    COUNT(CASE WHEN Status = @ReceivedStatus THEN 1 END) AS Received
+                FROM {GetTableName()}";
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.Add("@PendingStatus", SqlDbType.Int).Value = (int)JobStatus.Pending;
+            command.Parameters.Add("@AssignedStatus", SqlDbType.Int).Value = (int)JobStatus.Assigned;
+            command.Parameters.Add("@EnRouteStatus", SqlDbType.Int).Value = (int)JobStatus.EnRoute;
+            command.Parameters.Add("@ReceivedStatus", SqlDbType.Int).Value = (int)JobStatus.Received;
+
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+            await reader.ReadAsync(cancellationToken);
+            return new JobStatusSummaryDto(
+                reader.GetInt32(reader.GetOrdinal("Pending")),
+                reader.GetInt32(reader.GetOrdinal("Assigned")),
+                reader.GetInt32(reader.GetOrdinal("EnRoute")),
+                reader.GetInt32(reader.GetOrdinal("Received")));
+        }
+
         public async Task<IEnumerable<Job>> GetByDriverIdAsync(int driverId,
             CancellationToken cancellationToken = default)
         {

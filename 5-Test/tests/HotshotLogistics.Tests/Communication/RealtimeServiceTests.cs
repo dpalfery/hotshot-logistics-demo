@@ -56,6 +56,18 @@ namespace HotshotLogistics.Tests.Communication
         }
 
         [Fact]
+        public async Task BroadcastJobStatusSummary_ShouldSendTheCountsToAdminsOnce()
+        {
+            JobStatusSummaryDto summary = new(2, 1, 3, 0);
+
+            await _realtimeService.BroadcastJobStatusSummary(summary);
+
+            _mockSignalRClient.Verify(
+                x => x.SendToGroupAsync("admins", "JobStatusCountsUpdated", summary),
+                Times.Once);
+        }
+
+        [Fact]
         public async Task BroadcastLocationUpdate_ShouldSendToJobGroup()
         {
             // Arrange

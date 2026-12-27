@@ -6,9 +6,11 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-12-27
 code-refs:
   - JobController
+  - GetStatusSummary
+  - JobStatusSummaryDto
   - TestAuthHandler
   - DomainExceptionHandler
   - CorrelationIdMiddleware
@@ -55,6 +57,24 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+## Job API summary contract
+
+`GET /api/Job/status-summary` requires `ManagerOrAdmin`. It returns only the four supported status counts in one
+fixed-shape `JobStatusSummaryDto` response:
+
+```json
+{
+  "pending": 4,
+  "assigned": 2,
+  "enRoute": 3,
+  "received": 11
+}
+```
+
+The repository calculates all four values in one SQL aggregate statement, so they represent one stored-data
+snapshot and add up to the total job count. `COUNT(CASE ...)` supplies `0` for a status with no rows. The response
+contains no job records and does not grow with the number of jobs.
 
 ## Data models
 
@@ -124,7 +144,9 @@ authenticated callers stay connected without it. A reconnect is a new connection
 
 `JobService` calls `IRealtimeService.BroadcastJobStatusUpdate` once for each of: job created (`Pending`), update that
 changes the status, driver assigned (`Assigned`), and every status update (start, deliver, receive). `RealtimeService`
-sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The change is already saved when it is sent, so
-a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
-by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
-reach the group.
+sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. After the change is saved, `JobService` also
+reads `JobStatusSummaryDto` from the jobs repository and sends `JobStatusCountsUpdated(summary)` to `admins`. Deleting a
+pending job sends the count snapshot as well. A hub or summary failure is logged and does not fail the already-saved
+request. `ISignalRClientWrapper` finds the typed client method by name through reflection, so
+`RealtimeBroadcastWireTests` and the job status broadcast integration tests prove the method names and arguments reach
+the group.

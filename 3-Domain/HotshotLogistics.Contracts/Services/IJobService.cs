@@ -23,6 +23,8 @@ namespace HotshotLogistics.Contracts.Services
             SortParameters? sort = null,
             CancellationToken cancellationToken = default);
 
+        Task<JobStatusSummaryDto> GetStatusSummaryAsync(CancellationToken cancellationToken = default);
+
         Task<Job?> GetJobByIdAsync(string id, CancellationToken cancellationToken = default);
         Task<Job> CreateJobAsync(Job job, CancellationToken cancellationToken = default);
         Task<Job?> UpdateJobAsync(string id, Job jobDetails, CancellationToken cancellationToken = default);

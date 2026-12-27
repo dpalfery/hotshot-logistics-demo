@@ -30,6 +30,8 @@ namespace HotshotLogistics.Tests.Jobs
 
             _service = new JobService(_jobRepository.Object, customerRepository.Object, _driverRepository.Object,
                 Mock.Of<INotificationService>(), mappingService.Object, _realtimeService.Object, _logger.Object);
+            _jobRepository.Setup(r => r.GetStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new JobStatusSummaryDto(1, 0, 0, 0));
         }
 
         [Fact]
@@ -108,6 +110,22 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         [Fact]
+        public async Task UpdateJobStatusAsync_BroadcastsFreshStatusCountsAfterSaving()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            JobStatusSummaryDto summary = new(0, 1, 0, 0);
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.GetStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(summary);
+
+            await _service.UpdateJobStatusAsync(job.Id, JobStatus.Assigned);
+
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummary(summary), Times.Once);
+        }
+
+        [Fact]
         public async Task UpdateJobStatusAsync_WhenTheJobCannotBeSaved_BroadcastsNothing()
         {
             Job job = NewJob(JobStatus.Pending);
@@ -150,6 +168,7 @@ namespace HotshotLogistics.Tests.Jobs
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(jobId, status), Times.Once);
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(It.IsAny<string>(), It.IsAny<JobStatus>()),
                 Times.Once);
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummary(It.IsAny<JobStatusSummaryDto>()), Times.Once);
         }
 
         private static Job NewJob(JobStatus status, string? id = null)

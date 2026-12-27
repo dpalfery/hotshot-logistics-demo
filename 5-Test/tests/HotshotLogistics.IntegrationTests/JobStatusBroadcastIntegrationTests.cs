@@ -103,9 +103,34 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(s_jobStatusUpdated, send.Method);
             Assert.Equal(new object[] { jobId, status }, send.Args);
+            GroupSend summarySend = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == "JobStatusCountsUpdated");
+            Assert.IsType<JobStatusSummaryDto>(Assert.Single(summarySend.Args));
+        }
+
+        [Fact]
+        public async Task UpdateJobStatus_SendsCountsThatMatchTheSummaryApi()
+        {
+            Job job = await CreateJobAsync("bc-summary");
+            _signalR.Clear();
+
+            using HttpResponseMessage updateResponse = await PutStatusAsync(job.Id, JobStatus.Received);
+            updateResponse.EnsureSuccessStatusCode();
+
+            GroupSend summarySend = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == "JobStatusCountsUpdated");
+            JobStatusSummaryDto pushed =
+                Assert.IsType<JobStatusSummaryDto>(Assert.Single(summarySend.Args));
+            using HttpResponseMessage summaryResponse = await _client.GetAsync("/api/Job/status-summary");
+            summaryResponse.EnsureSuccessStatusCode();
+            JobStatusSummaryDto? readBack =
+                await summaryResponse.Content.ReadFromJsonAsync<JobStatusSummaryDto>();
+            Assert.NotNull(readBack);
+            Assert.Equal(readBack, pushed);
         }
 
         private async Task<int> CreateDriverAsync()

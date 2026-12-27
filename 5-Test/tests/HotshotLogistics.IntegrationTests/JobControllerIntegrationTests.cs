@@ -353,6 +353,23 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Equal(3, all.TotalCount);
         }
 
+        [Fact]
+        public async Task GetJobStatusSummary_ReturnsFourCountsMatchingTheTotalJobs()
+        {
+            HttpResponseMessage response = await Client.GetAsync("/api/Job/status-summary");
+
+            response.EnsureSuccessStatusCode();
+            string body = await response.Content.ReadAsStringAsync();
+            JobStatusSummaryDto? summary = await response.Content.ReadFromJsonAsync<JobStatusSummaryDto>();
+            PagedResult<Job> allJobs = await GetPageAsync("pageSize=1");
+
+            Assert.NotNull(summary);
+            Assert.Equal(allJobs.TotalCount,
+                summary.Pending + summary.Assigned + summary.EnRoute + summary.Received);
+            Assert.DoesNotContain("items", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("title", body, StringComparison.OrdinalIgnoreCase);
+        }
+
         private async Task SetStatusAsync(string jobId, JobStatus status)
         {
             // Changing a status needs the manager role; the default test identity is an admin

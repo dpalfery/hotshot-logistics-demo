@@ -81,6 +81,19 @@ namespace HotshotLogistics.Tests.Jobs
             returnedResult.TotalCount.Should().Be(2);
         }
 
+        [Fact]
+        public async Task GetJobStatusSummary_ReturnsTheFixedCountContract()
+        {
+            JobStatusSummaryDto summary = new(2, 3, 4, 0);
+            _mockJobService.Setup(s => s.GetStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(summary);
+
+            ActionResult<JobStatusSummaryDto> result = await _controller.GetStatusSummary();
+
+            OkObjectResult okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            okResult.Value.Should().BeSameAs(summary);
+        }
+
         /// <summary>
         ///     Tests that GetJobs passes the active-jobs filter to the repository, so a client can count active jobs
         ///     on the server.
