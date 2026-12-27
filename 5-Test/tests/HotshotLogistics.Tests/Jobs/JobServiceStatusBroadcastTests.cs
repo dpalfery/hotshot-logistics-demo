@@ -19,6 +19,8 @@ namespace HotshotLogistics.Tests.Jobs
 
         public JobServiceStatusBroadcastTests()
         {
+            _jobRepository.Setup(r => r.GetJobStatusSummaryAsync(null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new JobStatusSummaryDto());
             Mock<ICustomerRepository> customerRepository = new();
             customerRepository.Setup(r => r.GetByIdAsync("CUST001", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Customer { Id = "CUST001", IsActive = true });

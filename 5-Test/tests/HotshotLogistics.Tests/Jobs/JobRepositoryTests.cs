@@ -284,6 +284,30 @@ namespace HotshotLogistics.Tests.Jobs
             count.Should().Be(2);
         }
 
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_ReturnsOneFixedSummaryForTheStoredJobs()
+        {
+            await CreateTestJobsAsync();
+            JobFilterDto filter = new() { CustomerId = _customerId };
+
+            JobStatusSummaryDto summary = await _jobRepository.GetJobStatusSummaryAsync(filter);
+
+            summary.Pending.Should().Be(2);
+            summary.Assigned.Should().Be(1);
+            summary.EnRoute.Should().Be(0);
+            summary.Received.Should().Be(0);
+            (summary.Pending + summary.Assigned + summary.EnRoute + summary.Received).Should().Be(3);
+        }
+
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_WithNoMatchingJobs_ReturnsFourZeros()
+        {
+            JobStatusSummaryDto summary = await _jobRepository.GetJobStatusSummaryAsync(
+                new JobFilterDto { CustomerId = _customerId });
+
+            summary.Should().BeEquivalentTo(new JobStatusSummaryDto());
+        }
+
         /// <summary>
         ///     Tests that filtering by multiple statuses works correctly.
         /// </summary>

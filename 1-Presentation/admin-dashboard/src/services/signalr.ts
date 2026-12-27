@@ -1,8 +1,9 @@
 import { HubConnectionBuilder, HubConnection, LogLevel } from '@microsoft/signalr';
-import { LocationUpdate, NotificationMessage } from '@/types';
-import { apiService } from './api';
+import { JobStatusSummary, LocationUpdate, NotificationMessage } from '@/types';
+import { apiService, parseJobStatusSummary } from './api';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  JOB_STATUS_SUMMARY_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
@@ -22,6 +23,11 @@ function resolveSignalRUrl(): string {
 export class SignalRService {
   private connection: HubConnection | null = null;
   private isConnected = false;
+  private readonly reconnectedHandlers = new Set<() => void>();
+  private readonly summaryHandlers = new Map<
+    (summary: JobStatusSummary) => void,
+    (summary: unknown) => void
+  >();
 
   async connect(): Promise<void> {
     if (this.connection) {
@@ -35,6 +41,9 @@ export class SignalRService {
       .withAutomaticReconnect()
       .configureLogging(LogLevel.Information)
       .build();
+    connection.onreconnected(() => {
+      this.reconnectedHandlers.forEach(handler => handler());
+    });
     this.connection = connection;
 
     try {
@@ -90,6 +99,38 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  onJobStatusSummaryUpdated(callback: (summary: JobStatusSummary) => void): void {
+    if (this.connection) {
+      const handler = (summary: unknown) => {
+        try {
+          callback(parseJobStatusSummary(summary));
+        } catch (error) {
+          console.error('Ignored invalid job status summary update:', error);
+        }
+      };
+      this.summaryHandlers.set(callback, handler);
+      this.connection.on(JOB_STATUS_SUMMARY_UPDATED_EVENT, handler);
+    }
+  }
+
+  offJobStatusSummaryUpdated(callback: (summary: JobStatusSummary) => void): void {
+    if (this.connection) {
+      const handler = this.summaryHandlers.get(callback);
+      if (handler) {
+        this.connection.off(JOB_STATUS_SUMMARY_UPDATED_EVENT, handler);
+        this.summaryHandlers.delete(callback);
+      }
+    }
+  }
+
+  onReconnected(callback: () => void): void {
+    this.reconnectedHandlers.add(callback);
+  }
+
+  offReconnected(callback: () => void): void {
+    this.reconnectedHandlers.delete(callback);
   }
 
   // Notifications

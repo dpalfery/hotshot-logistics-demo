@@ -20,6 +20,7 @@ namespace HotshotLogistics.IntegrationTests
     public class JobStatusBroadcastIntegrationTests : IntegrationTestBase
     {
         private const string s_jobStatusUpdated = "JobStatusUpdated";
+        private const string s_jobStatusSummaryUpdated = "JobStatusSummaryUpdated";
 
         private readonly HttpClient _client;
         private readonly RecordingSignalRClient _signalR = new();
@@ -90,6 +91,28 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Empty(_signalR.GroupSends);
         }
 
+        [Fact]
+        public async Task UpdateJobStatus_SendsTheStoredSummaryToTheAdminsGroup()
+        {
+            Job job = await CreateJobAsync("bc-summary");
+            _signalR.Clear();
+
+            using HttpResponseMessage response = await PutStatusAsync(job.Id, JobStatus.EnRoute);
+
+            response.EnsureSuccessStatusCode();
+            JobStatusSummaryDto expected =
+                (await _client.GetFromJsonAsync<JobStatusSummaryDto>("/api/Job/status-summary"))!;
+            GroupSend send = Assert.Single(
+                _signalR.GroupSends,
+                groupSend => groupSend.Group == RealtimeGroups.Admins &&
+                             groupSend.Method == s_jobStatusSummaryUpdated);
+            JobStatusSummaryDto? broadcast = Assert.IsType<JobStatusSummaryDto>(Assert.Single(send.Args));
+            Assert.Equal(expected.Pending, broadcast.Pending);
+            Assert.Equal(expected.Assigned, broadcast.Assigned);
+            Assert.Equal(expected.EnRoute, broadcast.EnRoute);
+            Assert.Equal(expected.Received, broadcast.Received);
+        }
+
         private async Task<HttpResponseMessage> PutStatusAsync(string jobId, JobStatus status)
         {
             // Changing a status needs the manager or driver role; the default test identity is an admin
@@ -103,7 +126,9 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
+            GroupSend send = Assert.Single(
+                _signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(s_jobStatusUpdated, send.Method);
             Assert.Equal(new object[] { jobId, status }, send.Args);
         }

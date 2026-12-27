@@ -118,6 +118,11 @@ namespace HotshotLogistics.Application.Services
             return BroadcastJobStatusUpdate(jobId, status);
         }
 
+        Task IRealtimeService.BroadcastJobStatusSummary(JobStatusSummaryDto summary)
+        {
+            return BroadcastJobStatusSummary(summary);
+        }
+
         Task IRealtimeService.BroadcastDriverStatusChange(int driverId, DriverStatus status)
         {
             return BroadcastDriverStatusChange(driverId, status);
@@ -148,6 +153,25 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error broadcasting job status update for job {JobId}", jobId);
+                throw;
+            }
+        }
+
+        /// <summary>
+        ///     Broadcasts the latest fixed job status summary to admin dashboards.
+        /// </summary>
+        public async Task BroadcastJobStatusSummary(JobStatusSummaryDto summary)
+        {
+            ArgumentNullException.ThrowIfNull(summary);
+
+            try
+            {
+                await signalRClient.SendToGroupAsync(RealtimeGroups.Admins, "JobStatusSummaryUpdated", summary);
+                logger.LogInformation("Job status summary broadcast to admins");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error broadcasting job status summary");
                 throw;
             }
         }

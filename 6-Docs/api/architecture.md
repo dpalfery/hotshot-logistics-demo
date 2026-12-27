@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-12-27
 code-refs:
   - JobController
   - TestAuthHandler
@@ -16,6 +16,7 @@ code-refs:
   - HealthCheckExtensions
   - RateLimitingExtensions
   - TelemetryExtensions
+  - JobStatusSummaryDto
 ---
 
 # API architecture
@@ -55,6 +56,25 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+## Job API
+
+`GET /api/Job/status-summary` is the aggregate job-status contract for every authorized client. It returns only four
+integer fields, in the existing enum vocabulary:
+
+```json
+{
+  "pending": 4,
+  "assigned": 2,
+  "enRoute": 1,
+  "received": 8
+}
+```
+
+The values come from one conditional SQL aggregate over the `Jobs` table, so all four values describe one read,
+statuses with no rows are `0`, and the response size does not grow with the number of job records. A successful
+status change is followed by a `JobStatusSummaryUpdated` push to the `admins` group with that same four-field
+contract. Reconnecting clients read the summary endpoint again.
 
 ## Data models
 
@@ -124,7 +144,8 @@ authenticated callers stay connected without it. A reconnect is a new connection
 
 `JobService` calls `IRealtimeService.BroadcastJobStatusUpdate` once for each of: job created (`Pending`), update that
 changes the status, driver assigned (`Assigned`), and every status update (start, deliver, receive). `RealtimeService`
-sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The change is already saved when it is sent, so
-a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
-by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
-reach the group.
+sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. It separately reads and broadcasts
+`JobStatusSummaryUpdated(JobStatusSummaryDto)` to `admins`, and also broadcasts the summary after a successful job
+deletion. The change is already saved before either send, so a hub failure is logged as a warning and does not fail the
+request. `ISignalRClientWrapper` finds the typed client method by name through reflection, so
+`RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments reach the group.
