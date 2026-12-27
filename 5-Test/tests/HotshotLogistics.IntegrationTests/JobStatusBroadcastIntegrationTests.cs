@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HotshotLogistics.Application.Hubs;
 using HotshotLogistics.Contracts.Hubs;
 using HotshotLogistics.Core.Enums;
@@ -81,6 +82,63 @@ namespace HotshotLogistics.IntegrationTests
         }
 
         [Fact]
+        public async Task JobStatusSummary_ReturnsOnlyStoredCountsAndPushesTheUpdatedSnapshot()
+        {
+            Job job = await CreateJobAsync("bc-summary");
+            Dictionary<string, long> before = await ReadSummaryAsync();
+
+            foreach (JobStatus status in Enum.GetValues<JobStatus>())
+            {
+                Job[]? jobs = await _client.GetFromJsonAsync<Job[]>($"/api/job/by-status/{status}");
+                Assert.NotNull(jobs);
+                Assert.Equal(jobs.LongLength, before[JsonNamingPolicy.CamelCase.ConvertName(status.ToString())]);
+            }
+
+            using JsonDocument jobPage = await _client.GetFromJsonAsync<JsonDocument>("/api/job?pageSize=1")
+                ?? throw new InvalidOperationException("Expected a jobs page.");
+            Assert.Equal(jobPage.RootElement.GetProperty("totalCount").GetInt64(), before.Values.Sum());
+
+            _signalR.Clear();
+            using HttpResponseMessage response = await PutStatusAsync(job.Id, JobStatus.Received);
+            response.EnsureSuccessStatusCode();
+            Dictionary<string, long> after = await ReadSummaryAsync();
+
+            Assert.Equal(before["pending"] - 1, after["pending"]);
+            Assert.Equal(before["received"] + 1, after["received"]);
+            Assert.Equal(before["assigned"], after["assigned"]);
+            Assert.Equal(before["enRoute"], after["enRoute"]);
+
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == "JobStatusSummaryUpdated");
+            var payload = JsonSerializer.SerializeToElement(Assert.Single(send.Args), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.Equal(after, payload.Deserialize<Dictionary<string, long>>());
+        }
+
+        [Fact]
+        public async Task JobStatusSummary_IsAvailableToDriverButNotCustomer()
+        {
+            using HttpRequestMessage driver = new(HttpMethod.Get, "/api/job/status/summary");
+            driver.Headers.Add("X-Test-Role", "Driver");
+            using HttpResponseMessage driverResponse = await _client.SendAsync(driver);
+            Assert.Equal(HttpStatusCode.OK, driverResponse.StatusCode);
+
+            using HttpRequestMessage customer = new(HttpMethod.Get, "/api/job/status/summary");
+            customer.Headers.Add("X-Test-Role", "Customer");
+            using HttpResponseMessage customerResponse = await _client.SendAsync(customer);
+            Assert.Equal(HttpStatusCode.Forbidden, customerResponse.StatusCode);
+        }
+
+        private async Task<Dictionary<string, long>> ReadSummaryAsync()
+        {
+            Dictionary<string, long>? summary =
+                await _client.GetFromJsonAsync<Dictionary<string, long>>("/api/job/status/summary");
+            Assert.NotNull(summary);
+            Assert.Equal(new[] { "assigned", "enRoute", "pending", "received" }, summary.Keys.Order());
+            Assert.All(summary.Values, count => Assert.True(count >= 0));
+            return summary;
+        }
+
+        [Fact]
         public async Task UpdateJobStatus_ForAJobThatDoesNotExist_SendsNothing()
         {
             using HttpResponseMessage response =
@@ -103,7 +161,8 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(s_jobStatusUpdated, send.Method);
             Assert.Equal(new object[] { jobId, status }, send.Args);
         }
