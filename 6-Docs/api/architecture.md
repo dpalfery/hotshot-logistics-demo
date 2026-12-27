@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-12-27
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,16 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status summary
+
+`GET /api/job/status/summary` is available to `Admin`, `Manager`, and `Driver` callers. It returns exactly
+`pending`, `assigned`, `enRoute`, and `received` as nonnegative integer counts for the same stored `Jobs` used by the
+job list. A status with no matching jobs is `0`, and an empty `Jobs` table returns four zero counts; the response
+contains no job records.
+
+The snapshot is produced by one serializable SQL aggregation over `Jobs`, so all four counts are read as one
+authoritative view rather than assembled from independent requests.
 
 ## Data models
 
@@ -128,3 +138,9 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+### Job status summary broadcasts
+
+Persisted job creation, deletion, and status changes publish a separate `JobStatusSummaryUpdated` event to the `admins`
+group. Its payload is the complete `pending`, `assigned`, `enRoute`, and `received` snapshot, rather than a delta. The
+existing `JobStatusUpdated(jobId, status)` contract remains intact for callers that consume individual job transitions.

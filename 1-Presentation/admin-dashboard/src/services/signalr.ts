@@ -1,14 +1,17 @@
 import { HubConnectionBuilder, HubConnection, LogLevel } from '@microsoft/signalr';
 import { LocationUpdate, NotificationMessage } from '@/types';
 import { apiService } from './api';
+import { JobStatusSummary, parseJobStatusSummary } from './job-status-summary';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  JOB_STATUS_SUMMARY_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
 } from './signalr-events';
 
 const SIGNALR_URL = resolveSignalRUrl();
+const RECONNECT_DELAYS_MS = [0, 2_000, 10_000, 30_000] as const;
 
 function resolveSignalRUrl(): string {
   const configured = (process.env.NEXT_PUBLIC_SIGNALR_URL || 'https://localhost:5001/realtime').trim();
@@ -22,6 +25,7 @@ function resolveSignalRUrl(): string {
 export class SignalRService {
   private connection: HubConnection | null = null;
   private isConnected = false;
+  private readonly reconnectListeners = new Set<() => void>();
 
   async connect(): Promise<void> {
     if (this.connection) {
@@ -32,10 +36,19 @@ export class SignalRService {
       // The hub refuses anonymous connections. The client sends this token as the Authorization header on
       // negotiate and as the access_token query value on the WebSocket, which cannot set headers.
       .withUrl(SIGNALR_URL, { accessTokenFactory: async () => (await apiService.getAuthToken()) ?? '' })
-      .withAutomaticReconnect()
+      .withAutomaticReconnect({
+        nextRetryDelayInMilliseconds: ({ previousRetryCount }) =>
+          RECONNECT_DELAYS_MS[Math.min(previousRetryCount, RECONNECT_DELAYS_MS.length - 1)],
+      })
       .configureLogging(LogLevel.Information)
       .build();
     this.connection = connection;
+
+    connection.onreconnected(() => {
+      if (this.connection === connection) {
+        this.reconnectListeners.forEach(listener => listener());
+      }
+    });
 
     try {
       await connection.start();
@@ -90,6 +103,21 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  onJobStatusSummaryUpdated(callback: (summary: JobStatusSummary) => void): () => void {
+    const connection = this.connection;
+    const handleSummary = (payload: unknown) => {
+      const summary = parseJobStatusSummary(payload);
+      if (summary) callback(summary);
+    };
+    connection?.on(JOB_STATUS_SUMMARY_UPDATED_EVENT, handleSummary);
+    return () => connection?.off(JOB_STATUS_SUMMARY_UPDATED_EVENT, handleSummary);
+  }
+
+  onReconnected(callback: () => void): () => void {
+    this.reconnectListeners.add(callback);
+    return () => this.reconnectListeners.delete(callback);
   }
 
   // Notifications

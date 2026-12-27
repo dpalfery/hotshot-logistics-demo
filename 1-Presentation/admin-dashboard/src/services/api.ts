@@ -1,8 +1,10 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
+import { JobStatusSummary, parseJobStatusSummary } from './job-status-summary';
 import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
+const JOB_STATUS_SUMMARY_ENDPOINT = '/job/status/summary';
 
 /**
  * Response-shape checks at the service boundary: a response that fails one is an error the
@@ -215,6 +217,13 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusSummary(signal: AbortSignal): Promise<JobStatusSummary> {
+    const payload = await this.request<unknown>(JOB_STATUS_SUMMARY_ENDPOINT, { signal });
+    const summary = parseJobStatusSummary(payload);
+    if (!summary) throw unexpectedResponse(JOB_STATUS_SUMMARY_ENDPOINT);
+    return summary;
   }
 
   async getJobById(id: string): Promise<Job> {
