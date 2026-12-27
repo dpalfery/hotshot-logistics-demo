@@ -18,6 +18,8 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_summaryBroadcastGate = new(1);
+
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -195,6 +197,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastStatusSummaryAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -710,6 +713,27 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastStatusSummaryAsync();
+        }
+
+        private async Task BroadcastStatusSummaryAsync()
+        {
+            // Keep an earlier snapshot from being delivered after a later one by overlapping requests.
+            await s_summaryBroadcastGate.WaitAsync();
+            try
+            {
+                JobStatusSummary summary = await _jobRepository.GetJobStatusSummaryAsync();
+                await _realtimeService.BroadcastJobStatusSummaryAsync(summary);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast the job status summary");
+            }
+            finally
+            {
+                s_summaryBroadcastGate.Release();
             }
         }
 

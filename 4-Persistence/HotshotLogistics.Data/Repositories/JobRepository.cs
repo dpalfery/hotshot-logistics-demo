@@ -34,6 +34,30 @@ namespace HotshotLogistics.Data.Repositories
         }
 
         /// <inheritdoc />
+        public async Task<JobStatusSummary> GetJobStatusSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            // Serializable read locks keep inserts and status moves from changing the scan mid-statement.
+            string query = $"""
+                SELECT COUNT_BIG(CASE WHEN Status = @Pending THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @Assigned THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @EnRoute THEN 1 END),
+                       COUNT_BIG(CASE WHEN Status = @Received THEN 1 END)
+                FROM {GetTableName()} WITH (HOLDLOCK)
+                """;
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.Add("@Pending", SqlDbType.Int).Value = (int)JobStatus.Pending;
+            command.Parameters.Add("@Assigned", SqlDbType.Int).Value = (int)JobStatus.Assigned;
+            command.Parameters.Add("@EnRoute", SqlDbType.Int).Value = (int)JobStatus.EnRoute;
+            command.Parameters.Add("@Received", SqlDbType.Int).Value = (int)JobStatus.Received;
+
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken);
+            await reader.ReadAsync(cancellationToken);
+            return new JobStatusSummary(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3));
+        }
+
+        /// <inheritdoc />
         public async Task<Job?> GetJobByIdAsync(string id, CancellationToken cancellationToken = default)
         {
             return await GetByIdAsync(id, cancellationToken);
