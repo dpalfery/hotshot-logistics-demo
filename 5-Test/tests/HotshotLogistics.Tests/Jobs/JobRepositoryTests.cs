@@ -285,6 +285,26 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         /// <summary>
+        ///     Tests that the status summary is one fixed aggregate for an isolated set of stored jobs.
+        /// </summary>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_ReturnsEveryStatusAndZeroForMissingStatuses()
+        {
+            await CreateTestJobsAsync();
+            JobFilterDto filter = new() { CustomerId = _customerId };
+
+            JobStatusSummaryDto summary = await _jobRepository.GetJobStatusSummaryAsync(filter);
+            int total = await _jobRepository.GetJobCountAsync(filter);
+
+            summary.Pending.Should().Be(2);
+            summary.Assigned.Should().Be(1);
+            summary.EnRoute.Should().Be(0);
+            summary.Received.Should().Be(0);
+            (summary.Pending + summary.Assigned + summary.EnRoute + summary.Received).Should().Be(total);
+        }
+
+        /// <summary>
         ///     Tests that filtering by multiple statuses works correctly.
         /// </summary>
         /// <returns>A task representing the asynchronous operation.</returns>

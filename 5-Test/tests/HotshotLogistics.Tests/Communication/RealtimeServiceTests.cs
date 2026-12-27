@@ -1,4 +1,5 @@
 using FluentAssertions;
+using HotshotLogistics.Application.Hubs;
 using HotshotLogistics.Application.Services;
 using HotshotLogistics.Contracts.Hubs;
 using HotshotLogistics.Domain.Entities;
@@ -52,6 +53,27 @@ namespace HotshotLogistics.Tests.Communication
                         v!.ToString()!.Contains($"Job status update broadcast for job {jobId}")),
                     It.IsAny<Exception>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+                Times.Once);
+        }
+
+        [Fact]
+        public async Task BroadcastJobStatusSummaryUpdate_ShouldSendOneSnapshotToAdmins()
+        {
+            JobStatusSummaryDto summary = new()
+            {
+                Pending = 1,
+                Assigned = 2,
+                EnRoute = 3,
+                Received = 0
+            };
+
+            await _realtimeService.BroadcastJobStatusSummaryUpdate(summary);
+
+            _mockSignalRClient.Verify(
+                x => x.SendToGroupAsync(RealtimeGroups.Admins, "JobStatusSummaryUpdated", summary),
+                Times.Once);
+            _mockSignalRClient.Verify(
+                x => x.SendToGroupAsync(It.IsAny<string>(), "JobStatusSummaryUpdated", It.IsAny<object[]>()),
                 Times.Once);
         }
 
