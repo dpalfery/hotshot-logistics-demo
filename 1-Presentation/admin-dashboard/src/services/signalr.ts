@@ -1,8 +1,10 @@
 import { HubConnectionBuilder, HubConnection, LogLevel } from '@microsoft/signalr';
 import { LocationUpdate, NotificationMessage } from '@/types';
 import { apiService } from './api';
+import { jobStatusCountsSchema, type JobStatusCounts } from './job-status-counts';
 import {
   DRIVER_STATUS_CHANGED_EVENT,
+  JOB_STATUS_COUNTS_UPDATED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
@@ -22,6 +24,8 @@ function resolveSignalRUrl(): string {
 export class SignalRService {
   private connection: HubConnection | null = null;
   private isConnected = false;
+  private readonly statusCountsHandlers = new Set<(counts: JobStatusCounts) => void>();
+  private readonly reconnectedHandlers = new Set<() => void>();
 
   async connect(): Promise<void> {
     if (this.connection) {
@@ -36,6 +40,18 @@ export class SignalRService {
       .configureLogging(LogLevel.Information)
       .build();
     this.connection = connection;
+
+    connection.on(JOB_STATUS_COUNTS_UPDATED_EVENT, (payload: unknown) => {
+      const result = jobStatusCountsSchema.safeParse(payload);
+      if (!result.success) {
+        console.error(`Unexpected payload from ${JOB_STATUS_COUNTS_UPDATED_EVENT}`);
+        return;
+      }
+      this.statusCountsHandlers.forEach(handler => handler(result.data));
+    });
+    connection.onreconnected(() => {
+      this.reconnectedHandlers.forEach(handler => handler());
+    });
 
     try {
       await connection.start();
@@ -90,6 +106,15 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  subscribeToJobStatusCounts(onCounts: (counts: JobStatusCounts) => void, onReconnected: () => void): () => void {
+    this.statusCountsHandlers.add(onCounts);
+    this.reconnectedHandlers.add(onReconnected);
+    return () => {
+      this.statusCountsHandlers.delete(onCounts);
+      this.reconnectedHandlers.delete(onReconnected);
+    };
   }
 
   // Notifications

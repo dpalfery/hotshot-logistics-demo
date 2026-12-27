@@ -2,6 +2,8 @@
 // Copyright (c) PlaceholderCompany. All rights reserved.
 // </copyright>
 
+using HotshotLogistics.Application.Hubs;
+using HotshotLogistics.Contracts.Hubs;
 using HotshotLogistics.Contracts.Repositories;
 using HotshotLogistics.Contracts.Services;
 using HotshotLogistics.Core.Enums;
@@ -18,6 +20,8 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_statusCountsBroadcast = new(1);
+
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -195,6 +199,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastStatusCountsAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -262,6 +267,11 @@ namespace HotshotLogistics.Application.Services
         public async Task<Job> UpdateJobStatusAsync(string jobId, JobStatus status,
             CancellationToken cancellationToken = default)
         {
+            if (!Enum.IsDefined(status))
+            {
+                throw new ArgumentOutOfRangeException(nameof(status), status, "Invalid job status.");
+            }
+
             _logger.LogInformation("Updating job {JobId} status to {Status}", jobId, status);
 
             Job? job = await _jobRepository.GetJobByIdAsync(jobId, cancellationToken);
@@ -335,6 +345,11 @@ namespace HotshotLogistics.Application.Services
             {
                 _logger.LogWarning("Job validation failed: job title is empty");
                 AddError("Title", "Job title is required");
+            }
+
+            if (!Enum.IsDefined(job.Status))
+            {
+                AddError(nameof(Job.Status), "Invalid job status");
             }
 
             if (!job.PickupLocation.IsValid())
@@ -710,6 +725,28 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastStatusCountsAsync();
+        }
+
+        private async Task BroadcastStatusCountsAsync()
+        {
+            // Serialize the read and send so concurrent requests on this host cannot publish older counts last.
+            await s_statusCountsBroadcast.WaitAsync();
+            try
+            {
+                JobStatusCountsDto counts = await _jobRepository.GetJobStatusCountsAsync();
+                await _realtimeService.SendToGroup(RealtimeGroups.Admins,
+                    nameof(IRealtimeHubClient.JobStatusCountsUpdated), counts);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast job status counts");
+            }
+            finally
+            {
+                s_statusCountsBroadcast.Release();
             }
         }
 

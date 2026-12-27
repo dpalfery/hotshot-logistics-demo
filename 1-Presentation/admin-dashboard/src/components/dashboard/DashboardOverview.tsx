@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ClipboardList, Hourglass, Inbox, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
 import { apiService } from '@/services/api';
@@ -9,8 +10,17 @@ import { SignalRService } from '@/services/signalr';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
 
+const statusCountsKey = ['job-status-counts'] as const;
+const statusCards = [
+  { key: 'pending', label: 'Pending', icon: Hourglass, color: 'bg-[#3B82F6]' },
+  { key: 'assigned', label: 'Assigned', icon: ClipboardList, color: 'bg-[#0EA5E9]' },
+  { key: 'enRoute', label: 'EnRoute', icon: Truck, color: 'bg-[#0284C7]' },
+  { key: 'received', label: 'Received', icon: Inbox, color: 'bg-[#0369A1]' },
+] as const;
+
 export function DashboardOverview() {
   const queryClient = useQueryClient();
+  const [subscribed, setSubscribed] = useState(false);
 
   const jobsQuery = useQuery({
     queryKey: ['jobs'],
@@ -65,9 +75,30 @@ export function DashboardOverview() {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
+    const unsubscribeCounts = service.subscribeToJobStatusCounts(counts => {
+      // A push received during the initial or reconnect read must not be overwritten by that read.
+      void queryClient.cancelQueries({ queryKey: statusCountsKey });
+      queryClient.setQueryData(statusCountsKey, counts);
+    }, () => {
+      void queryClient.invalidateQueries({ queryKey: statusCountsKey });
+    });
+    setSubscribed(true);
+    return () => {
+      unsubscribeCounts();
+      service.offJobStatusUpdated(refreshJobs);
+    };
   }, [queryClient]);
   const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
+
+  const statusCountsQuery = useQuery({
+    queryKey: statusCountsKey,
+    queryFn: ({ signal }) => apiService.getJobStatusCounts(signal),
+    enabled: subscribed || liveUpdatesFailed,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
 
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
@@ -134,11 +165,29 @@ export function DashboardOverview() {
               </p>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" data-testid="stats-container">
-              <StatCard label="Total Jobs" initial="J" iconClassName="bg-blue-500" testId="metric-total-jobs" stat={totalJobs} />
-              <StatCard label="Active Jobs" initial="A" iconClassName="bg-green-500" testId="metric-active-jobs" stat={activeJobs} />
-              <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
-              <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
+              <StatCard label="Total Jobs" icon="J" iconClassName="bg-blue-500" testId="metric-total-jobs" stat={totalJobs} />
+              <StatCard label="Active Jobs" icon="A" iconClassName="bg-green-500" testId="metric-active-jobs" stat={activeJobs} />
+              <StatCard label="Active Drivers" icon="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
+              <StatCard label="Overdue Invoices" icon="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <section aria-label="Job status counts">
+              {statusCountsQuery.isError && (
+                <p role="alert" className="mb-3 text-sm text-red-600">Job status counts could not be loaded.</p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {statusCards.map(({ key, label, icon: Icon, color }) => (
+                  <StatCard
+                    key={key}
+                    label={label}
+                    icon={<Icon className="h-4 w-4" aria-hidden="true" />}
+                    iconClassName={color}
+                    testId={`status-count-${key}`}
+                    stat={statFor(statusCountsQuery, counts => counts[key])}
+                  />
+                ))}
+              </div>
+            </section>
 
             <RecentJobs state={recentJobs} />
 

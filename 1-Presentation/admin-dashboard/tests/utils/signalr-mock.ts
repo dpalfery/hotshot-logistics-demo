@@ -16,6 +16,8 @@ export interface SignalRMock {
   negotiateAuthorizations(): (string | undefined)[];
   /** The URL of every WebSocket the client opened, in order. */
   socketUrls(): string[];
+  /** Simulate a transport failure so the client automatically reconnects. */
+  dropConnection(): void;
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
 }
@@ -77,6 +79,14 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
     openConnections: () => open().length,
     negotiateAuthorizations: () => [...negotiateAuthorizations],
     socketUrls: () => sockets.map(socket => socket.route.url()),
+    dropConnection() {
+      const socket = open().at(-1);
+      if (!socket) {
+        throw new Error('No open SignalR connection to drop');
+      }
+      socket.closed = true;
+      void socket.route.close({ code: 1011 });
+    },
     invoke(target, ...args) {
       const socket = open().at(-1);
       if (!socket) {

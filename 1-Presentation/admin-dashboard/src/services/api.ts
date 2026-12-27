@@ -1,6 +1,7 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
 import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { jobStatusCountsSchema, type JobStatusCounts } from './job-status-counts';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
 
@@ -215,6 +216,17 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusCounts(signal: AbortSignal): Promise<JobStatusCounts> {
+    const endpoint = '/job/summary/status-counts';
+    const result = jobStatusCountsSchema.safeParse(await this.request<unknown>(endpoint, { signal }));
+    if (!result.success) {
+      const error = unexpectedResponse(endpoint);
+      console.error(error.message);
+      throw error;
+    }
+    return result.data;
   }
 
   async getJobById(id: string): Promise<Job> {
