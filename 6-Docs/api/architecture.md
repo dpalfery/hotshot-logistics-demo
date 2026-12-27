@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-12-27
 code-refs:
   - JobController
   - TestAuthHandler
@@ -16,6 +16,8 @@ code-refs:
   - HealthCheckExtensions
   - RateLimitingExtensions
   - TelemetryExtensions
+api-endpoints:
+  - GET /api/Job/summary/by-status
 ---
 
 # API architecture
@@ -55,6 +57,29 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Jobs status-count contract
+
+Authenticated callers can use `GET /api/Job/summary/by-status` (OpenAPI action
+`GetJobStatusCounts`) to read the platform-wide job totals without paginating through
+the Jobs API. The action does not add a permission: it has the controller's normal
+authentication requirement and no more restrictive policy.
+
+The 200 response contains exactly these camel-case properties:
+
+```json
+{
+  "pending": 0,
+  "assigned": 0,
+  "enRoute": 0,
+  "received": 0
+}
+```
+
+Each value is a nonnegative integer. A status with no jobs is `0`, including all
+four values when the Jobs table has no rows. The four counts come from one
+consistent aggregate read of the Jobs table; they are not independent queries or
+partial page totals. The response is not cacheable.
 
 ## Data models
 
@@ -128,3 +153,10 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+After job persistence changes on create, delete, status update, or driver
+assignment, `JobService` recomputes the counts through the same repository query
+used by the HTTP endpoint and sends `JobStatusCountsUpdated(snapshot)` to the
+`admins` group only. A count snapshot is the complete four-field contract described
+above, not a delta. Recompute and broadcast failures are logged without failing
+the already-persisted job operation.

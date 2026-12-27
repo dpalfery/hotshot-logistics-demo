@@ -1,16 +1,31 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
 import { apiService } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
-import { StatCard, StatValue } from './StatCard';
+import { STAT_CARD_GRID, StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
+import { JobStatusCountCards } from './JobStatusCountCards';
+
+const jobStatusCountsKey = ['job-status-counts'] as const;
 
 export function DashboardOverview() {
   const queryClient = useQueryClient();
+  const [canReadStatusCounts, setCanReadStatusCounts] = useState(false);
+
+  const statusCountsQuery = useQuery({
+    queryKey: jobStatusCountsKey,
+    queryFn: ({ signal }) => apiService.getJobStatusCounts(signal),
+    enabled: canReadStatusCounts,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
 
   const jobsQuery = useQuery({
     queryKey: ['jobs'],
@@ -65,9 +80,23 @@ export function DashboardOverview() {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
+    const unsubscribeFromCounts = service.subscribeToJobStatusCounts(counts => {
+      // A push received during a fetch is newer than the snapshot that fetch may return.
+      void queryClient.cancelQueries({ queryKey: jobStatusCountsKey });
+      queryClient.setQueryData(jobStatusCountsKey, counts);
+    });
+    const unsubscribeFromReconnect = service.subscribeToReconnect(() => {
+      void queryClient.invalidateQueries({ queryKey: jobStatusCountsKey });
+    });
+    return () => {
+      service.offJobStatusUpdated(refreshJobs);
+      unsubscribeFromCounts();
+      unsubscribeFromReconnect();
+    };
   }, [queryClient]);
-  const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
+  // Subscribe before the first read so a change during startup cannot leave an old count on screen.
+  const readStatusCounts = useCallback(() => setCanReadStatusCounts(true), []);
+  const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates, readStatusCounts);
 
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
@@ -133,13 +162,14 @@ export function DashboardOverview() {
                 Error loading statistics ({failedStatistics.join(', ')})
               </p>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" data-testid="stats-container">
+            <div className={STAT_CARD_GRID} data-testid="stats-container">
               <StatCard label="Total Jobs" initial="J" iconClassName="bg-blue-500" testId="metric-total-jobs" stat={totalJobs} />
               <StatCard label="Active Jobs" initial="A" iconClassName="bg-green-500" testId="metric-active-jobs" stat={activeJobs} />
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
 
+            <JobStatusCountCards counts={statusCountsQuery.data} failed={statusCountsQuery.isError} />
             <RecentJobs state={recentJobs} />
 
             {/* Quick Actions */}

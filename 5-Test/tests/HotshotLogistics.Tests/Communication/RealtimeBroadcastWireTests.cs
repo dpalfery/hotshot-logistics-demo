@@ -49,6 +49,17 @@ namespace HotshotLogistics.Tests.Communication
             _wire.Sent.Select(m => m.Group).Should().BeEquivalentTo(["admins", "job-job-42"]);
             _wire.Sent.Should().OnlyContain(m => m.Method == "JobStatusUpdated");
         }
+
+        [Fact]
+        public async Task BroadcastJobStatusCounts_DeliversTheWholeSnapshotOnlyToTheDashboardGroup()
+        {
+            JobStatusCounts counts = new(7, 0, 2, 10);
+
+            await _service.BroadcastJobStatusCounts(counts);
+
+            _wire.Sent.Should().ContainSingle()
+                .Which.Should().Be(new RecordedSend("admins", "JobStatusCountsUpdated", [counts]));
+        }
     }
 
     internal sealed record RecordedSend(string Group, string Method, object?[] Args)

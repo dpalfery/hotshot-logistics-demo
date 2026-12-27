@@ -9,11 +9,15 @@ let activeSubscribers = 0;
 /**
  * Keeps the SignalR connection open while the calling component is mounted and registers its
  * handlers on it. `subscribe` registers the handlers and returns the function that removes them;
- * pass a stable function (`useCallback`), because a new one reconnects.
+ * `onConnectionSettled` runs after registration or a failed initial connection. Pass stable
+ * callbacks (`useCallback`), because changing either one reconnects.
  *
  * @returns true when the connection could not be opened, so the view can say live updates are off.
  */
-export function useRealtimeSubscription(subscribe: (service: SignalRService) => () => void): boolean {
+export function useRealtimeSubscription(
+  subscribe: (service: SignalRService) => () => void,
+  onConnectionSettled?: () => void
+): boolean {
   const [connectionFailed, setConnectionFailed] = useState(false);
 
   useEffect(() => {
@@ -41,6 +45,8 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
         if (cancelled) return;
         console.error('Failed to connect to SignalR:', error);
         setConnectionFailed(true);
+      } finally {
+        if (!cancelled) onConnectionSettled?.();
       }
     };
 
@@ -57,7 +63,7 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
         console.error('Failed to disconnect from SignalR:', error);
       });
     };
-  }, [subscribe]);
+  }, [subscribe, onConnectionSettled]);
 
   return connectionFailed;
 }
