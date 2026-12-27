@@ -21,6 +21,9 @@ namespace HotshotLogistics.Application.Validators
             RuleFor(x => x.CustomerId)
                 .NotEmpty().WithMessage("Customer ID is required.");
 
+            RuleFor(x => x.Status)
+                .IsInEnum().WithMessage("Invalid job status.");
+
             RuleFor(x => x.PickupLocation)
                 .NotNull().WithMessage("Pickup location is required.")
                 .SetValidator(new LocationValidator());

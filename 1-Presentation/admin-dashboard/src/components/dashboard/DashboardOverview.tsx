@@ -8,6 +8,9 @@ import { apiService } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
+import { JobStatusCards } from './JobStatusCards';
+
+const jobStatusSummaryKey = ['job-status-summary'] as const;
 
 export function DashboardOverview() {
   const queryClient = useQueryClient();
@@ -37,6 +40,22 @@ export function DashboardOverview() {
     retry: false,
   });
 
+  const { data: jobStatusSummary, isError: jobStatusSummaryFailed, refetch: refetchSummary } = useQuery({
+    queryKey: jobStatusSummaryKey,
+    queryFn: async ({ signal }) => {
+      try {
+        return await apiService.getJobStatusSummary(signal);
+      } catch (error) {
+        if (!signal.aborted) console.error('Failed to load job status counts:', error);
+        throw error;
+      }
+    },
+    enabled: false,
+    retry: false,
+  });
+
+  const readSummary = useCallback(() => { void refetchSummary(); }, [refetchSummary]);
+
   const statFor = <T,>(
     query: { isPending: boolean; isError: boolean; data: T | undefined },
     count: (data: T) => number
@@ -65,9 +84,23 @@ export function DashboardOverview() {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
-  }, [queryClient]);
-  const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
+    const unsubscribeSummary = service.subscribeToJobStatusSummary(summary => {
+      // A push during a read makes its in-flight response obsolete.
+      void queryClient.cancelQueries({ queryKey: jobStatusSummaryKey, exact: true });
+      queryClient.setQueryData(jobStatusSummaryKey, summary);
+    });
+    const unsubscribeReconnect = service.subscribeToReconnect(() => {
+      void queryClient.cancelQueries({ queryKey: jobStatusSummaryKey, exact: true });
+      readSummary();
+    });
+    readSummary();
+    return () => {
+      service.offJobStatusUpdated(refreshJobs);
+      unsubscribeSummary();
+      unsubscribeReconnect();
+    };
+  }, [queryClient, readSummary]);
+  const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates, readSummary);
 
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
@@ -140,6 +173,7 @@ export function DashboardOverview() {
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
 
+            <JobStatusCards summary={jobStatusSummary} failed={jobStatusSummaryFailed} />
             <RecentJobs state={recentJobs} />
 
             {/* Quick Actions */}

@@ -56,6 +56,19 @@ flowchart TD
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
 
+### Job status summary
+
+`GET /api/Job/status/summary` is documented in the generated Job OpenAPI contract. An authenticated
+admin, manager, or driver receives a `200` JSON object containing only four integer counts:
+
+```json
+{ "pending": 8, "assigned": 0, "enRoute": 4, "received": 16 }
+```
+
+The counts describe one consistent read of the `Jobs` table across all jobs, without pagination
+or loading any job records. An empty status returns zero. Anonymous requests return `401`;
+authenticated callers without an eligible role receive `403`.
+
 ## Data models
 
 Controller request and response types are `sealed record` types with `init` properties under `Models/` (namespace
@@ -128,3 +141,6 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+After a committed job creation, status change, or deletion, the platform also sends
+`JobStatusSummaryUpdated(summary)` to `admins` with the same four-count object as the HTTP endpoint.

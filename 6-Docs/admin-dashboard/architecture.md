@@ -39,7 +39,7 @@ TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR conne
 | Shell | `src/app/layout.tsx` |
 | Jobs | `src/app/jobs/page.tsx`, `JobsManagement` |
 | Drivers | `src/app/drivers/page.tsx` |
-| Overview | `src/components/dashboard/` (`DashboardOverview`, `StatCard`, `RecentJobs`) |
+| Overview | `src/components/dashboard/` (`DashboardOverview`, `StatCard`, `JobStatusCards`, `RecentJobs`) |
 | Tracking | `src/app/tracking/page.tsx`, `TrackingDashboard` |
 | Billing | `src/app/billing/page.tsx` |
 | Login | `src/app/(auth)/login/page.tsx` |
@@ -55,6 +55,11 @@ Shared TypeScript types live in `src/types`. They mirror API DTOs; the API remai
 ## Error handling
 
 `apiService` validates the shape of the jobs, drivers and overdue-invoices responses (a job with a status the server does not define fails it); a response that fails is an error. Each view shows distinct loading, error, empty and data states, and each overview statistic and the Recent Jobs list wait only for their own request (Active Jobs is a server-side count, `GET /api/job?isActive=true&pageSize=1`, separate from the first page of jobs). Query and mutation errors surface in the feature components. Auth failures redirect through the MSAL / protected-route wrappers.
+
+The overview's four job status cards load as one group between the headline metrics and Recent
+Jobs. A read failure affects only that group. The overview reads the
+[job status summary](../api/architecture.md#job-status-summary) on entry and after SignalR
+reconnects, and applies pushed summaries without refetching the counts on each change.
 
 ## Testing strategy
 
