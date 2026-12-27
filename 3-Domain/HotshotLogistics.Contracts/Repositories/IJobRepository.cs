@@ -8,6 +8,11 @@ namespace HotshotLogistics.Contracts.Repositories
     public interface IJobRepository : IRepository<Job>
     {
         /// <summary>
+        ///     Counts jobs in each status in one consistent read.
+        /// </summary>
+        Task<JobStatusSummary> GetStatusSummaryAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
         ///     Gets all jobs.
         /// </summary>
         /// <param name="cancellationToken">The cancellation token.</param>

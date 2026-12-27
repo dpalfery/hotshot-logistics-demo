@@ -34,6 +34,28 @@ namespace HotshotLogistics.Data.Repositories
         }
 
         /// <inheritdoc />
+        public async Task<JobStatusSummary> GetStatusSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            // HOLDLOCK gives this statement serializable semantics even without snapshot isolation.
+            string query = $"""
+                SELECT COUNT(CASE WHEN Status = @Pending THEN 1 END),
+                       COUNT(CASE WHEN Status = @Assigned THEN 1 END),
+                       COUNT(CASE WHEN Status = @EnRoute THEN 1 END),
+                       COUNT(CASE WHEN Status = @Received THEN 1 END)
+                FROM {GetTableName()} WITH (HOLDLOCK)
+                """;
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.Add("@Pending", SqlDbType.Int).Value = (int)JobStatus.Pending;
+            command.Parameters.Add("@Assigned", SqlDbType.Int).Value = (int)JobStatus.Assigned;
+            command.Parameters.Add("@EnRoute", SqlDbType.Int).Value = (int)JobStatus.EnRoute;
+            command.Parameters.Add("@Received", SqlDbType.Int).Value = (int)JobStatus.Received;
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken);
+            await reader.ReadAsync(cancellationToken);
+            return new JobStatusSummary(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3));
+        }
+
+        /// <inheritdoc />
         public async Task<Job?> GetJobByIdAsync(string id, CancellationToken cancellationToken = default)
         {
             return await GetByIdAsync(id, cancellationToken);

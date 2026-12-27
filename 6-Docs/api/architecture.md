@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-12-27
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,24 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+## Job status summary
+
+`JobController` exposes `GET /api/job/status/summary` with the same controller-level authorization as the
+other job routes. The counts-only JSON response has exactly four camel-case fields, all numeric and present even
+when the count is zero:
+
+```json
+{
+  "pending": 0,
+  "assigned": 4,
+  "enRoute": 2,
+  "received": 9
+}
+```
+
+The four counts come from one serializable read of the `Jobs` table, so the response is a single stored snapshot
+rather than four requests or a separately maintained counter.
 
 ## Data models
 
@@ -125,6 +143,8 @@ authenticated callers stay connected without it. A reconnect is a new connection
 `JobService` calls `IRealtimeService.BroadcastJobStatusUpdate` once for each of: job created (`Pending`), update that
 changes the status, driver assigned (`Assigned`), and every status update (start, deliver, receive). `RealtimeService`
 sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The change is already saved when it is sent, so
-a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
-by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
-reach the group.
+A stored write that changes a job count publishes the distinct admin-group event
+`JobStatusSummaryUpdated(summary)` with the full four-count object. This is in addition to the existing
+`JobStatusUpdated(jobId, status)` event; the legacy wire contract is unchanged. A send failure is logged as a warning
+and does not fail the request. `ISignalRClientWrapper` finds the typed client method by name through reflection, so
+`RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments reach the group.

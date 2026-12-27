@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HotshotLogistics.Application.Hubs;
 using HotshotLogistics.Contracts.Hubs;
 using HotshotLogistics.Core.Enums;
@@ -29,6 +30,31 @@ namespace HotshotLogistics.IntegrationTests
             _client = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
                 services.AddScoped<ISignalRClientWrapper>(_ => _signalR))).CreateClient();
             _client.DefaultRequestHeaders.Authorization = new("Test");
+        }
+
+        [Fact]
+        public async Task StatusSummary_MatchesStoredJobsAndIsPushedAfterAStatusChange()
+        {
+            Job pending = await CreateJobAsync("sum-pending");
+            Job moving = await CreateJobAsync("sum-moving");
+            using HttpResponseMessage move = await PutStatusAsync(moving.Id, JobStatus.EnRoute);
+            move.EnsureSuccessStatusCode();
+
+            int[] before = await ReadSummaryAsync();
+            Assert.Equal(await ReadStoredCountsAsync(), before);
+            PagedResult<Job>? jobs = await _client.GetFromJsonAsync<PagedResult<Job>>("/api/job?pageSize=1");
+            Assert.Equal(Assert.IsType<PagedResult<Job>>(jobs).TotalCount, before.Sum());
+            _signalR.Clear();
+
+            using HttpResponseMessage change = await PutStatusAsync(pending.Id, JobStatus.Received);
+            change.EnsureSuccessStatusCode();
+
+            int[] after = await ReadSummaryAsync();
+            Assert.Equal(new[] { before[0] - 1, before[1], before[2], before[3] + 1 }, after);
+            GroupSend update = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == "JobStatusSummaryUpdated");
+            JsonElement payload = JsonSerializer.SerializeToElement(Assert.Single(update.Args), JsonSerializerOptions.Web);
+            Assert.Equal(after, ReadCounts(payload));
         }
 
         [Fact]
@@ -103,9 +129,35 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(s_jobStatusUpdated, send.Method);
             Assert.Equal(new object[] { jobId, status }, send.Args);
+        }
+
+        private async Task<int[]> ReadSummaryAsync()
+        {
+            JsonElement summary = await _client.GetFromJsonAsync<JsonElement>("/api/job/status/summary");
+            return ReadCounts(summary);
+        }
+
+        private async Task<int[]> ReadStoredCountsAsync()
+        {
+            int[] counts = new int[4];
+            foreach (JobStatus status in Enum.GetValues<JobStatus>())
+            {
+                var page = await _client.GetFromJsonAsync<PagedResult<Job>>($"/api/job?status={status}&pageSize=1");
+                counts[(int)status] = Assert.IsType<PagedResult<Job>>(page).TotalCount;
+            }
+
+            return counts;
+        }
+
+        private static int[] ReadCounts(JsonElement summary)
+        {
+            Assert.Equal(4, summary.EnumerateObject().Count());
+            return [summary.GetProperty("pending").GetInt32(), summary.GetProperty("assigned").GetInt32(),
+                summary.GetProperty("enRoute").GetInt32(), summary.GetProperty("received").GetInt32()];
         }
 
         private async Task<int> CreateDriverAsync()
