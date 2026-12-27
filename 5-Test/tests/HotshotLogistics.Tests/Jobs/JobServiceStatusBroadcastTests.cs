@@ -108,6 +108,24 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         [Fact]
+        public async Task UpdateJobStatusAsync_PublishesTheSummaryReadAfterTheWrite()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            JobStatusCountsDto counts = new(7, 0, 3, 2);
+            bool saved = false;
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .Callback(() => saved = true)
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.GetJobStatusCountsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => saved ? counts : new JobStatusCountsDto(8, 0, 2, 2));
+
+            await _service.UpdateJobStatusAsync(job.Id, JobStatus.EnRoute);
+
+            _realtimeService.Verify(r => r.SendToGroup("admins", "JobStatusCountsUpdated", counts), Times.Once);
+        }
+
+        [Fact]
         public async Task UpdateJobStatusAsync_WhenTheJobCannotBeSaved_BroadcastsNothing()
         {
             Job job = NewJob(JobStatus.Pending);

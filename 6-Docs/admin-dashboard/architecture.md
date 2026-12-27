@@ -32,6 +32,11 @@ flowchart LR
 
 TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR connects to the API `/realtime` hub for live updates: `useRealtimeSubscription` (`src/lib`) opens the connection while a view is mounted and registers its handlers, and the event names live in `src/services/signalr-events.ts`. The hub refuses anonymous clients, so the client sends the same token as the API calls (`accessTokenFactory`). The server sends `JobStatusUpdated` to the `admins` group, which the hub adds managers and admins to when they connect; the overview refetches its job queries on it, and says so when the connection cannot be opened.
 
+The overview shows four job status cards between the headline metrics and Recent Jobs. They use their own
+[summary request](../api/architecture.md#job-status-summary), so loading or failure does not block other sections.
+`JobStatusCountsUpdated` replaces the counts from its payload without an HTTP request. The overview reads the
+summary again after SignalR reconnects to recover changes missed while disconnected.
+
 ## Components and interfaces
 
 | Area | Path |

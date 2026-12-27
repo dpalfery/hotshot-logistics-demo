@@ -62,6 +62,19 @@ Controller request and response types are `sealed record` types with `init` prop
 `HotshotLogistics.Api.Models`); shared DTOs live in Domain. Persistence uses native ADO.NET. See the
 [data access layer coding standard](../standards/data-access-layer/data-access-layer.standards.md).
 
+### Job status summary
+
+`GET /api/Job/summary/status-counts` returns HTTP 200 for authenticated Admin, Manager, and Driver clients. It takes no
+filters or pagination parameters. The entire JSON response is four non-negative integer counts:
+
+```json
+{ "pending": 7, "assigned": 0, "enRoute": 3, "received": 2 }
+```
+
+The counts come from one consistent aggregate over the same `Jobs` table as the jobs list and sum to the job total
+at that moment. A status without jobs is zero. The response contains no job records and adds no fields as jobs are
+added. Dashboard clients receive the same payload in [the realtime hub](#realtime-hub).
+
 ## Error handling
 
 Every error answers `application/problem+json` with `traceId` and `correlationId`
@@ -128,3 +141,7 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+After these writes and after a successful deletion, `JobService` reads the current
+[job status summary](#job-status-summary) and sends `JobStatusCountsUpdated(counts)` only to `admins`. This event
+contains all four counts, not a delta or a job record.
