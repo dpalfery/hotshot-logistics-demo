@@ -11,10 +11,14 @@ let activeSubscribers = 0;
  * handlers on it. `subscribe` registers the handlers and returns the function that removes them;
  * pass a stable function (`useCallback`), because a new one reconnects.
  *
- * @returns true when the connection could not be opened, so the view can say live updates are off.
+ * @returns connection and subscription state so data reads can be ordered after the handlers.
  */
-export function useRealtimeSubscription(subscribe: (service: SignalRService) => () => void): boolean {
+export function useRealtimeSubscription(subscribe: (service: SignalRService) => () => void): {
+  subscriptionReady: boolean;
+  connectionFailed: boolean;
+} {
   const [connectionFailed, setConnectionFailed] = useState(false);
+  const [subscriptionReady, setSubscriptionReady] = useState(false);
 
   useEffect(() => {
     // StrictMode runs this effect, its cleanup and this effect again: a connection attempt that
@@ -37,9 +41,11 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
         }
         setConnectionFailed(false);
         unsubscribe = subscribe(signalRService);
+        setSubscriptionReady(true);
       } catch (error) {
         if (cancelled) return;
         console.error('Failed to connect to SignalR:', error);
+        setSubscriptionReady(false);
         setConnectionFailed(true);
       }
     };
@@ -59,5 +65,5 @@ export function useRealtimeSubscription(subscribe: (service: SignalRService) => 
     };
   }, [subscribe]);
 
-  return connectionFailed;
+  return { subscriptionReady, connectionFailed };
 }

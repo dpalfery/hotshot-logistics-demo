@@ -103,9 +103,17 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
+            GroupSend send = Assert.Single(
+                _signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(s_jobStatusUpdated, send.Method);
             Assert.Equal(new object[] { jobId, status }, send.Args);
+
+            GroupSend summarySend = Assert.Single(
+                _signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == "JobStatusSummaryUpdated");
+            JobStatusSummaryDto summary = Assert.IsType<JobStatusSummaryDto>(Assert.Single(summarySend.Args));
+            Assert.True(summary.Pending + summary.Assigned + summary.EnRoute + summary.Received > 0);
         }
 
         private async Task<int> CreateDriverAsync()

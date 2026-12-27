@@ -1,6 +1,6 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
-import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { Job, JobStatus, JobStatusSummary, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
 
@@ -71,6 +71,23 @@ function parseJobsPage(data: unknown): PagedResult<Job> {
   }
 
   return { ...data, items } as unknown as PagedResult<Job>;
+}
+
+/** Validates the fixed job-status count contract at both HTTP and SignalR boundaries. */
+export function parseJobStatusSummary(data: unknown): JobStatusSummary {
+  const keys: (keyof JobStatusSummary)[] = ['pending', 'assigned', 'enRoute', 'received'];
+  if (!isRecord(data) || Object.keys(data).length !== keys.length) {
+    throw unexpectedResponse('/job/summary/status-counts');
+  }
+
+  for (const key of keys) {
+    const value = data[key];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+      throw unexpectedResponse('/job/summary/status-counts');
+    }
+  }
+
+  return data as unknown as JobStatusSummary;
 }
 
 function parseDrivers(data: unknown): Driver[] {
@@ -215,6 +232,12 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusSummary(): Promise<JobStatusSummary> {
+    return parseJobStatusSummary(
+      await this.request<unknown>('/job/summary/status-counts')
+    );
   }
 
   async getJobById(id: string): Promise<Job> {

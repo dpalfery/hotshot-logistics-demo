@@ -6,9 +6,12 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-12-27
 code-refs:
   - JobController
+  - JobStatusSummaryDto
+  - JobRepository
+  - RealtimeService
   - TestAuthHandler
   - DomainExceptionHandler
   - CorrelationIdMiddleware
@@ -46,6 +49,8 @@ flowchart TD
 | Surface | Role |
 | --- | --- |
 | `JobController` and sibling controllers under `Controllers/` | HTTP API, route prefix `api/[controller]` |
+| `JobStatusSummaryDto` and `JobRepository` | Fixed job-status count contract and the grouped `Jobs` query behind it |
+| `RealtimeService` | SignalR delivery of job-specific updates and admin dashboard status summaries |
 | `TestAuthHandler` | Development and test authentication |
 | JWT Bearer + Microsoft Identity Web | Non-development Azure AD B2C |
 | `DomainExceptionHandler`, `CorrelationIdMiddleware`, `ApiControllerBase` | One RFC 9457 `ProblemDetails` error contract with trace and correlation ids |
@@ -61,6 +66,18 @@ Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and com
 Controller request and response types are `sealed record` types with `init` properties under `Models/` (namespace
 `HotshotLogistics.Api.Models`); shared DTOs live in Domain. Persistence uses native ADO.NET. See the
 [data access layer coding standard](../standards/data-access-layer/data-access-layer.standards.md).
+
+### Job status summary
+
+Manager and admin clients can read `GET /api/Job/summary/status-counts`. The endpoint returns no job
+records and no total property. Its response is the fixed camel-case JSON shape
+`{ pending, assigned, enRoute, received }`; each value is a nonnegative integer, and a status with no
+stored jobs is reported as `0`.
+
+`JobRepository` calculates the four values in one `GROUP BY Status` query over the same `Jobs` table
+used by the jobs list, so all counts come from one database snapshot and do not depend on pagination.
+`JobStatusSummaryDto` supplies the closed, fixed-size response. Clients can compare the sum of its four
+values with the unfiltered jobs total to check that the summary and total describe the same population.
 
 ## Error handling
 
@@ -111,7 +128,11 @@ request activity.
 
 ## Testing strategy
 
-API tests live under `5-Test/` (`HotshotLogistics.Api.Tests`, integration tests). The `Program` type is public (`Program.Api.cs`) so the test host can use the real composition root.
+API tests live under `5-Test/` (`HotshotLogistics.Api.Tests`, integration tests). The `Program` type is public
+(`Program.Api.cs`) so the test host can use the real composition root. Focused repository tests verify the fixed
+four-status shape, zero-filled absent statuses, the single grouped snapshot, and equality with an isolated unfiltered
+jobs total. Controller and HTTP integration tests verify the exact literal route and JSON response. Service and
+realtime tests verify both events after successful mutations and that failed broadcasts do not undo stored changes.
 
 ## Realtime hub
 
@@ -128,3 +149,9 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+After a successful create, delete, or status-changing update, `JobService` also reads a fresh stored summary and
+`RealtimeService` sends `JobStatusSummaryUpdated(summary)` to the `admins` group. The event has one argument with the
+same fixed shape as the summary endpoint. It is additive: `JobStatusUpdated(jobId, status)` remains available to
+job-tracking consumers and drives recent-job refreshes. Summary-read or broadcast failures are logged and do not roll
+back the saved change.

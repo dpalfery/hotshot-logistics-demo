@@ -101,6 +101,16 @@ namespace HotshotLogistics.Contracts.Repositories
         Task<int> GetJobCountAsync(JobFilterDto? filter = null, CancellationToken cancellationToken = default);
 
         /// <summary>
+        ///     Gets a fixed snapshot of job counts for every supported status.
+        /// </summary>
+        /// <param name="filter">The filter criteria.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The job counts for Pending, Assigned, EnRoute, and Received.</returns>
+        Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(
+            JobFilterDto? filter = null,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
         ///     Gets jobs assigned to a specific driver by driver ID.
         /// </summary>
         /// <param name="driverId">The driver ID.</param>

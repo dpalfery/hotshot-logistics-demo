@@ -18,6 +18,8 @@ export interface SignalRMock {
   socketUrls(): string[];
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
+  /** Close the latest socket as an unexpected disconnect, exercising automatic reconnect. */
+  close(): Promise<void>;
 }
 
 /**
@@ -83,6 +85,13 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
         throw new Error(`No open SignalR connection to invoke ${target} on`);
       }
       socket.route.send(JSON.stringify({ type: 1, target, arguments: args }) + RECORD_SEPARATOR);
+    },
+    async close() {
+      const socket = open().at(-1);
+      if (!socket) {
+        throw new Error('No open SignalR connection to close');
+      }
+      await socket.route.close({ code: 1006, reason: 'simulated connection loss' });
     },
   };
 }

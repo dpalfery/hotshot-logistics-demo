@@ -4,10 +4,12 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
-import { apiService } from '@/services/api';
+import { apiService, parseJobStatusSummary } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
+import { JobStatusSummaryCards, JobStatusSummaryState } from './JobStatusSummaryCards';
+import { JobStatusSummary } from '@/types';
 
 export function DashboardOverview() {
   const queryClient = useQueryClient();
@@ -64,15 +66,57 @@ export function DashboardOverview() {
     const refreshJobs = () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
+    const replaceJobStatusSummary = (value: unknown) => {
+      let summary: JobStatusSummary;
+      try {
+        summary = parseJobStatusSummary(value);
+      } catch {
+        void queryClient.invalidateQueries({ queryKey: ['job-status-summary'] });
+        return;
+      }
+
+      void queryClient
+        .cancelQueries({ queryKey: ['job-status-summary'] })
+        .then(() => {
+          queryClient.setQueryData(['job-status-summary'], summary);
+          void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+        });
+    };
+    const refreshAfterReconnect = () => {
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+      void queryClient.invalidateQueries({ queryKey: ['job-status-summary'] });
+    };
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
+    service.onJobStatusSummaryUpdated(replaceJobStatusSummary);
+    service.onReconnected(refreshAfterReconnect);
+    return () => {
+      service.offJobStatusUpdated(refreshJobs);
+      service.offJobStatusSummaryUpdated(replaceJobStatusSummary);
+      service.offReconnected(refreshAfterReconnect);
+    };
   }, [queryClient]);
-  const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
+  const {
+    subscriptionReady,
+    connectionFailed: liveUpdatesFailed,
+  } = useRealtimeSubscription(subscribeToJobUpdates);
+
+  const jobStatusSummaryQuery = useQuery({
+    queryKey: ['job-status-summary'],
+    queryFn: () => apiService.getJobStatusSummary(),
+    enabled: subscriptionReady || liveUpdatesFailed,
+    retry: false,
+  });
 
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
     : jobsQuery.data
       ? { status: 'data', jobs: jobsQuery.data.items }
+      : { status: 'loading' };
+
+  const jobStatusSummary: JobStatusSummaryState = jobStatusSummaryQuery.isError
+    ? { status: 'error' }
+    : jobStatusSummaryQuery.data
+      ? { status: 'data', summary: jobStatusSummaryQuery.data }
       : { status: 'loading' };
 
   return (
@@ -139,6 +183,8 @@ export function DashboardOverview() {
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <JobStatusSummaryCards state={jobStatusSummary} />
 
             <RecentJobs state={recentJobs} />
 

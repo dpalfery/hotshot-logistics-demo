@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HotshotLogistics.Core.Enums;
 using HotshotLogistics.Domain.DTOs;
 using HotshotLogistics.Domain.Entities;
@@ -48,6 +49,29 @@ namespace HotshotLogistics.IntegrationTests
             Assert.True(pagedResult.Items.Count() <= 10);
             Assert.Equal(1, pagedResult.PageNumber);
             Assert.Equal(10, pagedResult.PageSize);
+        }
+
+        [Fact]
+        public async Task GetJobStatusSummary_ReturnsOneFixedCountSnapshot()
+        {
+            HttpResponseMessage response = await Client.GetAsync("/api/Job/summary/status-counts");
+
+            response.EnsureSuccessStatusCode();
+            JobStatusSummaryDto? summary = await response.Content.ReadFromJsonAsync<JobStatusSummaryDto>();
+            Assert.NotNull(summary);
+
+            PagedResult<Job> allJobs = await GetPageAsync("pageSize=1");
+            Assert.Equal(
+                allJobs.TotalCount,
+                summary.Pending + summary.Assigned + summary.EnRoute + summary.Received);
+
+            using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(
+                ["assigned", "enRoute", "pending", "received"],
+                document.RootElement.EnumerateObject()
+                    .Select(property => property.Name)
+                    .Order(StringComparer.Ordinal)
+                    .ToArray());
         }
 
 
