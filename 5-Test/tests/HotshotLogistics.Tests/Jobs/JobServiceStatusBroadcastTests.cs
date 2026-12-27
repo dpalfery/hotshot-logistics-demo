@@ -15,6 +15,7 @@ namespace HotshotLogistics.Tests.Jobs
         private readonly Mock<IJobRepository> _jobRepository = new();
         private readonly Mock<ILogger<JobService>> _logger = new();
         private readonly Mock<IRealtimeService> _realtimeService = new();
+        private readonly JobStatusSummaryDto _summary = new() { Pending = 2, Assigned = 1, EnRoute = 3, Received = 4 };
         private readonly JobService _service;
 
         public JobServiceStatusBroadcastTests()
@@ -30,6 +31,8 @@ namespace HotshotLogistics.Tests.Jobs
 
             _service = new JobService(_jobRepository.Object, customerRepository.Object, _driverRepository.Object,
                 Mock.Of<INotificationService>(), mappingService.Object, _realtimeService.Object, _logger.Object);
+            _jobRepository.Setup(r => r.GetJobStatusSummaryAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(_summary);
         }
 
         [Fact]
@@ -150,6 +153,8 @@ namespace HotshotLogistics.Tests.Jobs
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(jobId, status), Times.Once);
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(It.IsAny<string>(), It.IsAny<JobStatus>()),
                 Times.Once);
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummaryUpdate(_summary), Times.Once);
+            _jobRepository.Verify(r => r.GetJobStatusSummaryAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         private static Job NewJob(JobStatus status, string? id = null)

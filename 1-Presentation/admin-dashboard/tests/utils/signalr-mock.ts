@@ -16,6 +16,8 @@ export interface SignalRMock {
   negotiateAuthorizations(): (string | undefined)[];
   /** The URL of every WebSocket the client opened, in order. */
   socketUrls(): string[];
+  /** Close the current socket and wait for the client to reconnect. */
+  reconnect(): Promise<void>;
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
 }
@@ -77,6 +79,22 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
     openConnections: () => open().length,
     negotiateAuthorizations: () => [...negotiateAuthorizations],
     socketUrls: () => sockets.map(socket => socket.route.url()),
+    async reconnect() {
+      const socket = open().at(-1);
+      if (!socket) {
+        throw new Error('No open SignalR connection to reconnect');
+      }
+      const previousSocketCount = sockets.length;
+      socket.route.close({ code: 1006 });
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        if (sockets.length > previousSocketCount && open().length > 0) {
+          return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      throw new Error('SignalR client did not reconnect');
+    },
     invoke(target, ...args) {
       const socket = open().at(-1);
       if (!socket) {

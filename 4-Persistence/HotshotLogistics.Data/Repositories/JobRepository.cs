@@ -248,6 +248,38 @@ namespace HotshotLogistics.Data.Repositories
             return (int)await command.ExecuteScalarAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(
+            CancellationToken cancellationToken = default)
+        {
+            const string query = """
+                SELECT
+                    COALESCE(SUM(CASE WHEN Status = @PendingStatus THEN 1 ELSE 0 END), 0) AS Pending,
+                    COALESCE(SUM(CASE WHEN Status = @AssignedStatus THEN 1 ELSE 0 END), 0) AS Assigned,
+                    COALESCE(SUM(CASE WHEN Status = @EnRouteStatus THEN 1 ELSE 0 END), 0) AS EnRoute,
+                    COALESCE(SUM(CASE WHEN Status = @ReceivedStatus THEN 1 ELSE 0 END), 0) AS Received
+                FROM Jobs
+                """;
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.AddWithValue("@PendingStatus", (int)JobStatus.Pending);
+            command.Parameters.AddWithValue("@AssignedStatus", (int)JobStatus.Assigned);
+            command.Parameters.AddWithValue("@EnRouteStatus", (int)JobStatus.EnRoute);
+            command.Parameters.AddWithValue("@ReceivedStatus", (int)JobStatus.Received);
+
+            await using SqlDataReader reader =
+                await command.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken);
+            await reader.ReadAsync(cancellationToken);
+
+            return new JobStatusSummaryDto
+            {
+                Pending = reader.GetInt32(reader.GetOrdinal("Pending")),
+                Assigned = reader.GetInt32(reader.GetOrdinal("Assigned")),
+                EnRoute = reader.GetInt32(reader.GetOrdinal("EnRoute")),
+                Received = reader.GetInt32(reader.GetOrdinal("Received"))
+            };
+        }
+
         public async Task<IEnumerable<Job>> GetByDriverIdAsync(int driverId,
             CancellationToken cancellationToken = default)
         {
