@@ -2,6 +2,8 @@
 // Copyright (c) PlaceholderCompany. All rights reserved.
 // </copyright>
 
+using HotshotLogistics.Application.Hubs;
+using HotshotLogistics.Contracts.Hubs;
 using HotshotLogistics.Contracts.Repositories;
 using HotshotLogistics.Contracts.Services;
 using HotshotLogistics.Core.Enums;
@@ -18,6 +20,8 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_summaryBroadcastGate = new(1);
+
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -195,6 +199,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastStatusSummaryAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -710,6 +715,28 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastStatusSummaryAsync();
+        }
+
+        private async Task BroadcastStatusSummaryAsync()
+        {
+            // Serialize read-and-send so a slower publisher cannot overwrite a newer snapshot.
+            await s_summaryBroadcastGate.WaitAsync();
+            try
+            {
+                JobStatusSummaryDto summary = await _jobRepository.GetStatusSummaryAsync();
+                await _realtimeService.SendToGroup(
+                    RealtimeGroups.Admins, nameof(IRealtimeHubClient.JobStatusSummaryUpdated), summary);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast the job status summary");
+            }
+            finally
+            {
+                s_summaryBroadcastGate.Release();
             }
         }
 

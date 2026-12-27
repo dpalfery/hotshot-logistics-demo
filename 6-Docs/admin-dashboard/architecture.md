@@ -39,7 +39,7 @@ TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR conne
 | Shell | `src/app/layout.tsx` |
 | Jobs | `src/app/jobs/page.tsx`, `JobsManagement` |
 | Drivers | `src/app/drivers/page.tsx` |
-| Overview | `src/components/dashboard/` (`DashboardOverview`, `StatCard`, `RecentJobs`) |
+| Overview | `src/components/dashboard/` (`DashboardOverview`, `StatCard`, `JobStatusCards`, `RecentJobs`) |
 | Tracking | `src/app/tracking/page.tsx`, `TrackingDashboard` |
 | Billing | `src/app/billing/page.tsx` |
 | Login | `src/app/(auth)/login/page.tsx` |
@@ -53,6 +53,11 @@ TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR conne
 Shared TypeScript types live in `src/types`. They mirror API DTOs; the API remains the source of truth. `JobStatus` is the server's `Pending`, `Assigned`, `EnRoute` and `Received`; the API sends it as a number and `apiService` converts it. The other enums are not converted yet ([wire types todo](../todo/admin-dashboard-api-wire-types.md)).
 
 ## Error handling
+
+The overview shows [job status counts](../api/architecture.md#job-status-summary) between the headline metrics and
+Recent Jobs, with an independent loading and error state. Zero is a valid count. The cards read the HTTP snapshot on
+load, then replace it with complete `JobStatusSummaryUpdated` snapshots without refetching for job events.
+When SignalR reconnects, the cards read the HTTP snapshot again to recover changes made while disconnected.
 
 `apiService` validates the shape of the jobs, drivers and overdue-invoices responses (a job with a status the server does not define fails it); a response that fails is an error. Each view shows distinct loading, error, empty and data states, and each overview statistic and the Recent Jobs list wait only for their own request (Active Jobs is a server-side count, `GET /api/job?isActive=true&pageSize=1`, separate from the first page of jobs). Query and mutation errors surface in the feature components. Auth failures redirect through the MSAL / protected-route wrappers.
 

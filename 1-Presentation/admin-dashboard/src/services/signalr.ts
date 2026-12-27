@@ -1,9 +1,12 @@
 import { HubConnectionBuilder, HubConnection, LogLevel } from '@microsoft/signalr';
 import { LocationUpdate, NotificationMessage } from '@/types';
-import { apiService } from './api';
+import type { JobStatusSummary } from '@/types';
+import { apiService, isJobStatusSummary } from './api';
 import {
+  CONFIRM_JOB_STATUS_SUBSCRIPTION_METHOD,
   DRIVER_STATUS_CHANGED_EVENT,
   JOB_STATUS_UPDATED_EVENT,
+  JOB_STATUS_SUMMARY_UPDATED_EVENT,
   JOIN_JOB_TRACKING_METHOD,
   LEAVE_JOB_TRACKING_METHOD,
 } from './signalr-events';
@@ -22,6 +25,7 @@ function resolveSignalRUrl(): string {
 export class SignalRService {
   private connection: HubConnection | null = null;
   private isConnected = false;
+  private readonly reconnectHandlers = new Set<() => void>();
 
   async connect(): Promise<void> {
     if (this.connection) {
@@ -36,6 +40,11 @@ export class SignalRService {
       .configureLogging(LogLevel.Information)
       .build();
     this.connection = connection;
+    connection.onreconnected(() => {
+      if (this.connection === connection) {
+        this.reconnectHandlers.forEach(handler => handler());
+      }
+    });
 
     try {
       await connection.start();
@@ -90,6 +99,24 @@ export class SignalRService {
     if (this.connection) {
       this.connection.off(JOB_STATUS_UPDATED_EVENT, callback);
     }
+  }
+
+  onJobStatusSummaryUpdated(callback: (summary: JobStatusSummary) => void): () => void {
+    const connection = this.connection;
+    const handler = (payload: unknown) => {
+      if (isJobStatusSummary(payload)) callback(payload);
+    };
+    connection?.on(JOB_STATUS_SUMMARY_UPDATED_EVENT, handler);
+    return () => connection?.off(JOB_STATUS_SUMMARY_UPDATED_EVENT, handler);
+  }
+
+  onReconnected(callback: () => void): () => void {
+    this.reconnectHandlers.add(callback);
+    return () => { this.reconnectHandlers.delete(callback); };
+  }
+
+  async confirmJobStatusSubscription(): Promise<void> {
+    await this.connection?.invoke(CONFIRM_JOB_STATUS_SUBSCRIPTION_METHOD);
   }
 
   // Notifications

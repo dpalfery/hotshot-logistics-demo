@@ -24,6 +24,13 @@ export interface Job {
   tracking: TrackingInfo;
 }
 
+export interface JobStatusSummary {
+  pending: number;
+  assigned: number;
+  enRoute: number;
+  received: number;
+}
+
 /** The server's job statuses (`HotshotLogistics.Core.Enums.JobStatus`); the API sends them as numbers in this order. */
 export enum JobStatus {
   Pending = 'Pending',

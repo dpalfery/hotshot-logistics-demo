@@ -75,6 +75,16 @@ namespace HotshotLogistics.Application.Hubs
         }
 
         /// <summary>
+        ///     Confirms that the dashboard connection has finished joining the admins group.
+        /// </summary>
+        [Authorize(Policy = AuthorizationPolicies.ManagerOrAdmin)]
+        public Task ConfirmJobStatusSubscription()
+        {
+            // SignalR dispatches invocations only after OnConnectedAsync has completed.
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
         ///     Broadcast job status update to all connected clients tracking the job
         /// </summary>
         public async Task JobStatusUpdated(string jobId, JobStatus status)

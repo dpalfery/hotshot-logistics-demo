@@ -62,6 +62,13 @@ Controller request and response types are `sealed record` types with `init` prop
 `HotshotLogistics.Api.Models`); shared DTOs live in Domain. Persistence uses native ADO.NET. See the
 [data access layer coding standard](../standards/data-access-layer/data-access-layer.standards.md).
 
+### Job status summary
+
+`GET /api/job/status-summary` is available to authenticated admins, managers and drivers. It takes no filters or
+pagination and returns one JSON object with four non-negative integer fields: `pending`, `assigned`, `enRoute` and
+`received`. Each field is present even when its count is zero. This counts all jobs in the same Jobs table used by the
+jobs list, in one consistent database read. No job records are included.
+
 ## Error handling
 
 Every error answers `application/problem+json` with `traceId` and `correlationId`
@@ -128,3 +135,8 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+After a job is created, deleted or changes status, the service also reads the job status summary and sends
+`JobStatusSummaryUpdated(summary)` to `admins` only. The payload has the same four fields as the REST response.
+Dashboards call `ConfirmJobStatusSubscription` after opening or restoring the hub connection to ensure group
+membership is in place before reading the HTTP snapshot. A summary send failure is logged without undoing the job change.
