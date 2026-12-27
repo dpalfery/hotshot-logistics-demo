@@ -8,6 +8,10 @@ import { apiService } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
+import { JobStatusSummaryCards, JobStatusSummaryState } from './JobStatusSummary';
+import { JobStatusSummary } from '@/types';
+
+const JOB_STATUS_SUMMARY_QUERY_KEY = ['job-status-summary'] as const;
 
 export function DashboardOverview() {
   const queryClient = useQueryClient();
@@ -22,6 +26,12 @@ export function DashboardOverview() {
   const activeJobsQuery = useQuery({
     queryKey: ['jobs', 'active-count'],
     queryFn: () => apiService.getActiveJobCount(),
+    retry: false,
+  });
+
+  const jobStatusSummaryQuery = useQuery({
+    queryKey: JOB_STATUS_SUMMARY_QUERY_KEY,
+    queryFn: () => apiService.getJobStatusSummary(),
     retry: false,
   });
 
@@ -64,8 +74,20 @@ export function DashboardOverview() {
     const refreshJobs = () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
+    const updateSummary = (summary: JobStatusSummary) => {
+      queryClient.setQueryData(JOB_STATUS_SUMMARY_QUERY_KEY, summary);
+    };
+    const refreshSummary = () => {
+      void queryClient.invalidateQueries({ queryKey: JOB_STATUS_SUMMARY_QUERY_KEY });
+    };
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
+    service.onJobStatusSummaryUpdated(updateSummary);
+    service.onReconnected(refreshSummary);
+    return () => {
+      service.offJobStatusUpdated(refreshJobs);
+      service.offJobStatusSummaryUpdated(updateSummary);
+      service.offReconnected(refreshSummary);
+    };
   }, [queryClient]);
   const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
 
@@ -73,6 +95,12 @@ export function DashboardOverview() {
     ? { status: 'error' }
     : jobsQuery.data
       ? { status: 'data', jobs: jobsQuery.data.items }
+      : { status: 'loading' };
+
+  const jobStatusSummary: JobStatusSummaryState = jobStatusSummaryQuery.isError
+    ? { status: 'error' }
+    : jobStatusSummaryQuery.data
+      ? { status: 'data', summary: jobStatusSummaryQuery.data }
       : { status: 'loading' };
 
   return (
@@ -139,6 +167,8 @@ export function DashboardOverview() {
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <JobStatusSummaryCards state={jobStatusSummary} />
 
             <RecentJobs state={recentJobs} />
 

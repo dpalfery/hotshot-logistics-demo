@@ -6,7 +6,7 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-12-27
 code-refs:
   - JobController
   - TestAuthHandler
@@ -55,6 +55,35 @@ flowchart TD
 | Application `RealtimeHub` | Real-time updates mapped from the API host; see [Realtime hub](#realtime-hub) |
 
 Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and combined roles.
+
+### Job status summary
+
+`GET /api/Job/status-summary` requires the `JobController`'s class-level
+authenticated access. It has no `ManagerOrAdmin` or other action-level access
+policy, so authorized clients such as the driver app can call it. It returns one
+fixed, counts-only JSON object:
+
+```json
+{
+  "pending": 0,
+  "assigned": 0,
+  "enRoute": 0,
+  "received": 0
+}
+```
+
+Every field is an integer count; the payload contains no job records and does not
+omit a status whose count is zero. The API and realtime event share
+`JobStatusSummaryDto`, so HTTP and SignalR use the same four-field contract.
+
+`JobRepository` reads the `pending`, `assigned`, `enRoute`, and `received` values
+from `Jobs` with one conditional SQL aggregate. The single statement uses
+`SUM(CASE ...)` for all four statuses and `COALESCE(..., 0)` for the empty-table
+case, so the values form one atomic stored-data snapshot and their sum equals the
+stored job total when the table contains only the supported statuses. A concurrent
+mutation may occur before or after that statement, but it cannot split the four
+counts across different database moments; the next successful persisted mutation
+publishes a newer snapshot.
 
 ## Data models
 
@@ -124,7 +153,15 @@ authenticated callers stay connected without it. A reconnect is a new connection
 
 `JobService` calls `IRealtimeService.BroadcastJobStatusUpdate` once for each of: job created (`Pending`), update that
 changes the status, driver assigned (`Assigned`), and every status update (start, deliver, receive). `RealtimeService`
-sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The change is already saved when it is sent, so
-a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
-by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
-reach the group.
+sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`.
+
+After a successful create, delete, driver assignment, or persisted status change,
+`JobService` reads the refreshed summary and sends
+`JobStatusSummaryUpdated(JobStatusSummaryDto)` once to the `admins` group. The
+event is distinct from `JobStatusUpdated` so existing job-tracking consumers keep
+their payload while dashboard clients receive complete counts without deriving a
+summary from individual changes. The mutation is already saved before either
+event is attempted. A query or realtime failure is logged as a warning and does
+not fail the persisted mutation. `ISignalRClientWrapper` finds the typed client
+method by name through reflection, so `RealtimeBroadcastWireTests` runs the real
+hub context to prove the name and arguments reach the group.
