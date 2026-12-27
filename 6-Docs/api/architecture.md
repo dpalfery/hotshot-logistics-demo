@@ -58,8 +58,10 @@ Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and com
 
 ### Job status summary
 
-`GET /api/Job/status-summary` is available to callers satisfying `ManagerOrAdmin`. It
-returns one fixed, counts-only JSON object:
+`GET /api/Job/status-summary` requires the `JobController`'s class-level
+authenticated access. It has no `ManagerOrAdmin` or other action-level access
+policy, so authorized clients such as the driver app can call it. It returns one
+fixed, counts-only JSON object:
 
 ```json
 {
