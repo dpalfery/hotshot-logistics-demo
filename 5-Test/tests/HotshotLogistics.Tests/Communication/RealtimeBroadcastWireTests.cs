@@ -32,6 +32,17 @@ namespace HotshotLogistics.Tests.Communication
         }
 
         [Fact]
+        public async Task JobStatusSummaryUpdated_DeliversOnlyTheSummaryToTheAdminsGroup()
+        {
+            JobStatusSummary summary = new(1, 2, 0, 4);
+
+            await _service.SendToGroup(RealtimeGroups.Admins, "JobStatusSummaryUpdated", summary);
+
+            _wire.Sent.Should().ContainSingle().Which.Should()
+                .Be(new RecordedSend("admins", "JobStatusSummaryUpdated", [summary]));
+        }
+
+        [Fact]
         public async Task BroadcastJobStatusUpdate_DeliversJobIdAndStatusToTheAdminsGroupExactlyOnce()
         {
             await _service.BroadcastJobStatusUpdate("job-42", JobStatus.EnRoute);

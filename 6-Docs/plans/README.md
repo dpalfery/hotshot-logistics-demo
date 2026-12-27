@@ -15,8 +15,8 @@ demotes it accordingly, and it is archived once closed.
 
 `Archived` plans are
 historical records, not implementation authority; a new plan appears here as `Draft`,
-`Ready`, `In progress`, or `Blocked` only while it is open, and it moves to the archived
-row below — with its implementation reference and archive date — when it closes.
+`Ready`, `In progress`, or `Blocked` only while it is open. When it closes, its
+implementation reference and archive date are recorded in the [archived plan inventory](../archive/plans/README.md).
 
 | Plan | Status | Goal | Implementation reference | Archive date |
 |---|---|---|---|---|

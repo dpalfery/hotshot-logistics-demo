@@ -1,16 +1,27 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ClipboardList, Hourglass, Inbox, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
 import { apiService } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
+import type { JobStatusSummary } from '@/types';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
 
+const statusSummaryKey = ['job-status-summary'] as const;
+const statusCards = [
+  { key: 'pending', label: 'Pending', testId: 'status-pending', color: 'bg-[#3B82F6]', Icon: Hourglass },
+  { key: 'assigned', label: 'Assigned', testId: 'status-assigned', color: 'bg-[#0EA5E9]', Icon: ClipboardList },
+  { key: 'enRoute', label: 'EnRoute', testId: 'status-en-route', color: 'bg-[#0284C7]', Icon: Truck },
+  { key: 'received', label: 'Received', testId: 'status-received', color: 'bg-[#0369A1]', Icon: Inbox },
+] as const;
+
 export function DashboardOverview() {
   const queryClient = useQueryClient();
+  const [summarySubscribed, setSummarySubscribed] = useState(false);
 
   const jobsQuery = useQuery({
     queryKey: ['jobs'],
@@ -59,15 +70,39 @@ export function DashboardOverview() {
     invoicesQuery.isError ? 'invoices' : null,
   ].filter(name => name !== null);
 
-  // A job status update changes the totals and the recent jobs; refetch every job query (they share the 'jobs' key prefix)
+  // Keep the existing totals and recent jobs refresh separate from the pushed summary.
   const subscribeToJobUpdates = useCallback((service: SignalRService) => {
     const refreshJobs = () => {
-      queryClient.invalidateQueries({ queryKey: ['jobs'] });
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] });
     };
+    const applySummary = (summary: JobStatusSummary) => {
+      // A pending read may have taken its snapshot before this event.
+      void queryClient.cancelQueries({ queryKey: statusSummaryKey });
+      queryClient.setQueryData(statusSummaryKey, summary);
+    };
+    const refreshSummary = () => {
+      void queryClient.cancelQueries({ queryKey: statusSummaryKey });
+      void queryClient.invalidateQueries({ queryKey: statusSummaryKey });
+    };
+
     service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
+    const unsubscribeFromSummary = service.subscribeToJobStatusSummary(applySummary, refreshSummary);
+    setSummarySubscribed(true);
+    return () => {
+      service.offJobStatusUpdated(refreshJobs);
+      unsubscribeFromSummary();
+    };
   }, [queryClient]);
   const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
+
+  const summaryQuery = useQuery({
+    queryKey: statusSummaryKey,
+    queryFn: ({ signal }) => apiService.getJobStatusSummary(signal),
+    enabled: summarySubscribed || liveUpdatesFailed,
+    retry: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
 
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
@@ -139,6 +174,24 @@ export function DashboardOverview() {
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <section aria-label="Job status counts" aria-busy={summaryQuery.isPending} className="space-y-3">
+              {summaryQuery.isError && (
+                <p role="alert" className="text-sm text-red-600">Error loading job status counts</p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {statusCards.map(({ key, label, testId, color, Icon }) => (
+                  <StatCard
+                    key={key}
+                    label={label}
+                    icon={<Icon aria-hidden="true" className="h-4 w-4 text-white" />}
+                    iconClassName={color}
+                    testId={testId}
+                    stat={statFor(summaryQuery, summary => summary[key])}
+                  />
+                ))}
+              </div>
+            </section>
 
             <RecentJobs state={recentJobs} />
 
