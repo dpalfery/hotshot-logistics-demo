@@ -248,6 +248,55 @@ namespace HotshotLogistics.Data.Repositories
             return (int)await command.ExecuteScalarAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(
+            CancellationToken cancellationToken = default)
+        {
+            string query = $@"
+                SELECT
+                    COUNT(CASE WHEN Status = @PendingStatus THEN 1 END) AS Pending,
+                    COUNT(CASE WHEN Status = @AssignedStatus THEN 1 END) AS Assigned,
+                    COUNT(CASE WHEN Status = @EnRouteStatus THEN 1 END) AS EnRoute,
+                    COUNT(CASE WHEN Status = @ReceivedStatus THEN 1 END) AS Received,
+                    SYSUTCDATETIME() AS GeneratedAtUtc
+                FROM {GetTableName()}";
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlTransaction transaction =
+                (SqlTransaction)await connection.BeginTransactionAsync(
+                    IsolationLevel.Serializable,
+                    cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Transaction = transaction;
+            command.Parameters.AddWithValue("@PendingStatus", (int)JobStatus.Pending);
+            command.Parameters.AddWithValue("@AssignedStatus", (int)JobStatus.Assigned);
+            command.Parameters.AddWithValue("@EnRouteStatus", (int)JobStatus.EnRoute);
+            command.Parameters.AddWithValue("@ReceivedStatus", (int)JobStatus.Received);
+
+            JobStatusSummaryDto summary;
+            await using (SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken))
+            {
+                if (!await reader.ReadAsync(cancellationToken))
+                {
+                    throw new InvalidOperationException("The job status summary query did not return a row.");
+                }
+
+                summary = new JobStatusSummaryDto
+                {
+                    Pending = reader.GetInt32(reader.GetOrdinal("Pending")),
+                    Assigned = reader.GetInt32(reader.GetOrdinal("Assigned")),
+                    EnRoute = reader.GetInt32(reader.GetOrdinal("EnRoute")),
+                    Received = reader.GetInt32(reader.GetOrdinal("Received")),
+                    GeneratedAtUtc = DateTime.SpecifyKind(
+                        reader.GetDateTime(reader.GetOrdinal("GeneratedAtUtc")),
+                        DateTimeKind.Utc)
+                };
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return summary;
+        }
+
         public async Task<IEnumerable<Job>> GetByDriverIdAsync(int driverId,
             CancellationToken cancellationToken = default)
         {

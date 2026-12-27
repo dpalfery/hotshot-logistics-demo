@@ -1,6 +1,6 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
-import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { Job, JobStatus, JobStatusSummary, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
 
@@ -71,6 +71,38 @@ function parseJobsPage(data: unknown): PagedResult<Job> {
   }
 
   return { ...data, items } as unknown as PagedResult<Job>;
+}
+
+export function parseJobStatusSummary(data: unknown, requireGeneratedAt = false): JobStatusSummary {
+  const fields = ['pending', 'assigned', 'enRoute', 'received'] as const;
+  if (
+    !isRecord(data) ||
+    !fields.every(field => {
+      const value = data[field];
+      return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+    })
+  ) {
+    throw unexpectedResponse('/job/summary/status');
+  }
+
+  const generatedAtUtc = data.generatedAtUtc;
+  if (
+    generatedAtUtc !== undefined &&
+    (typeof generatedAtUtc !== 'string' || Number.isNaN(Date.parse(generatedAtUtc)))
+  ) {
+    throw unexpectedResponse('/job/summary/status');
+  }
+  if (requireGeneratedAt && typeof generatedAtUtc !== 'string') {
+    throw unexpectedResponse('/job/summary/status');
+  }
+
+  return {
+    pending: data.pending as number,
+    assigned: data.assigned as number,
+    enRoute: data.enRoute as number,
+    received: data.received as number,
+    ...(generatedAtUtc === undefined ? {} : { generatedAtUtc: generatedAtUtc as string })
+  };
 }
 
 function parseDrivers(data: unknown): Driver[] {
@@ -215,6 +247,10 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusSummary(): Promise<JobStatusSummary> {
+    return parseJobStatusSummary(await this.request<unknown>('/job/summary/status'));
   }
 
   async getJobById(id: string): Promise<Job> {

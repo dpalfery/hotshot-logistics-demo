@@ -32,6 +32,14 @@ export enum JobStatus {
   Received = 'Received'
 }
 
+export interface JobStatusSummary {
+  pending: number;
+  assigned: number;
+  enRoute: number;
+  received: number;
+  generatedAtUtc?: string;
+}
+
 export enum JobPriority {
   Low = 'Low',
   Normal = 'Normal',

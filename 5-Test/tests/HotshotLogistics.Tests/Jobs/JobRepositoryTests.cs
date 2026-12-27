@@ -284,6 +284,46 @@ namespace HotshotLogistics.Tests.Jobs
             count.Should().Be(2);
         }
 
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_ReturnsAZeroInclusiveSnapshotOfStoredJobs()
+        {
+            JobStatusSummaryDto before = await _jobRepository.GetJobStatusSummaryAsync();
+            foreach (JobStatus status in Enum.GetValues<JobStatus>())
+            {
+                string id = $"status-summary-{Guid.NewGuid():N}";
+                _cleanup.TrackJob(id);
+                await _jobRepository.CreateJobAsync(new Job
+                {
+                    Id = id,
+                    CustomerId = _customerId,
+                    Title = $"Summary {status} {_customerId}",
+                    PickupLocation = new Location { Address = "123 Test St" },
+                    DeliveryLocation = new Location { Address = "456 Test Ave" },
+                    Status = status,
+                    Priority = JobPriority.Medium,
+                    Amount = 100m,
+                    EstimatedDeliveryTime = DateTime.UtcNow.AddHours(4),
+                    ScheduledPickupTime = DateTime.UtcNow.AddHours(1),
+                    CreatedAt = DateTime.UtcNow,
+                    Pricing = new PricingDetails { TotalAmount = 100m }
+                });
+            }
+
+            JobStatusSummaryDto result = await _jobRepository.GetJobStatusSummaryAsync();
+
+            result.Pending.Should().Be(before.Pending + 1);
+            result.Assigned.Should().Be(before.Assigned + 1);
+            result.EnRoute.Should().Be(before.EnRoute + 1);
+            result.Received.Should().Be(before.Received + 1);
+            result.GeneratedAtUtc.Should().NotBe(default);
+            result.Pending.Should().BeGreaterThanOrEqualTo(0);
+            result.Assigned.Should().BeGreaterThanOrEqualTo(0);
+            result.EnRoute.Should().BeGreaterThanOrEqualTo(0);
+            result.Received.Should().BeGreaterThanOrEqualTo(0);
+            (result.Pending + result.Assigned + result.EnRoute + result.Received).Should().Be(
+                (await _jobRepository.GetJobCountAsync()));
+        }
+
         /// <summary>
         ///     Tests that filtering by multiple statuses works correctly.
         /// </summary>

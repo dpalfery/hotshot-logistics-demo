@@ -78,6 +78,13 @@ namespace HotshotLogistics.IntegrationTests
 
             response.EnsureSuccessStatusCode();
             VerifyAdminSendOnce(job.Id, status);
+            JobStatusSummaryDto summary = VerifySummarySentOnce();
+            JobStatusSummaryDto apiSummary = await GetSummaryAsync();
+            Assert.Equal(apiSummary.Pending, summary.Pending);
+            Assert.Equal(apiSummary.Assigned, summary.Assigned);
+            Assert.Equal(apiSummary.EnRoute, summary.EnRoute);
+            Assert.Equal(apiSummary.Received, summary.Received);
+            Assert.NotEqual(default, summary.GeneratedAtUtc);
         }
 
         [Fact]
@@ -103,9 +110,28 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
+            GroupSend send = Assert.Single(
+                _signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(s_jobStatusUpdated, send.Method);
             Assert.Equal(new object[] { jobId, status }, send.Args);
+        }
+
+        private JobStatusSummaryDto VerifySummarySentOnce()
+        {
+            GroupSend send = Assert.Single(
+                _signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == RealtimeEvents.JobStatusSummaryUpdated);
+            return Assert.IsType<JobStatusSummaryDto>(Assert.Single(send.Args));
+        }
+
+        private async Task<JobStatusSummaryDto> GetSummaryAsync()
+        {
+            using HttpResponseMessage response = await _client.GetAsync("/api/Job/summary/status");
+            response.EnsureSuccessStatusCode();
+            JobStatusSummaryDto? summary = await response.Content.ReadFromJsonAsync<JobStatusSummaryDto>();
+            Assert.NotNull(summary);
+            return summary;
         }
 
         private async Task<int> CreateDriverAsync()

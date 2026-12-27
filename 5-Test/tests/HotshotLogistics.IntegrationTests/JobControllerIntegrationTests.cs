@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HotshotLogistics.Core.Enums;
 using HotshotLogistics.Domain.DTOs;
 using HotshotLogistics.Domain.Entities;
@@ -50,6 +51,37 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Equal(10, pagedResult.PageSize);
         }
 
+        [Fact]
+        public async Task GetJobStatusSummary_ReturnsOnlyCountsAndIncludesTheNewStoredJob()
+        {
+            JobStatusSummaryDto before = await GetSummaryAsync();
+            await CreateOwnJobAsync("summary");
+
+            using HttpResponseMessage response = await Client.GetAsync("/api/Job/summary/status");
+
+            response.EnsureSuccessStatusCode();
+            string json = await response.Content.ReadAsStringAsync();
+            using JsonDocument document = JsonDocument.Parse(json);
+            JsonElement root = document.RootElement;
+            Assert.Equal(4, root.EnumerateObject().Count());
+            Assert.True(root.TryGetProperty("pending", out JsonElement pending));
+            Assert.True(root.TryGetProperty("assigned", out JsonElement assigned));
+            Assert.True(root.TryGetProperty("enRoute", out JsonElement enRoute));
+            Assert.True(root.TryGetProperty("received", out JsonElement received));
+            Assert.Equal(before.Pending + 1, pending.GetInt32());
+            Assert.Equal(before.Assigned, assigned.GetInt32());
+            Assert.Equal(before.EnRoute, enRoute.GetInt32());
+            Assert.Equal(before.Received, received.GetInt32());
+        }
+
+        private async Task<JobStatusSummaryDto> GetSummaryAsync()
+        {
+            using HttpResponseMessage response = await Client.GetAsync("/api/Job/summary/status");
+            response.EnsureSuccessStatusCode();
+            JobStatusSummaryDto? summary = await response.Content.ReadFromJsonAsync<JobStatusSummaryDto>();
+            Assert.NotNull(summary);
+            return summary;
+        }
 
         [Fact]
         public async Task GetJob_WithValidId_ReturnsJob()
