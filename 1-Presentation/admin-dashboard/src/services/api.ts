@@ -1,6 +1,6 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
-import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets, JobStatusSummary } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
 
@@ -71,6 +71,27 @@ function parseJobsPage(data: unknown): PagedResult<Job> {
   }
 
   return { ...data, items } as unknown as PagedResult<Job>;
+}
+
+export function parseJobStatusSummary(data: unknown): JobStatusSummary {
+  const fields: (keyof JobStatusSummary)[] = ['pending', 'assigned', 'enRoute', 'received'];
+  if (
+    !isRecord(data) ||
+    !fields.every(field =>
+      typeof data[field] === 'number' &&
+      Number.isInteger(data[field]) &&
+      data[field] >= 0
+    )
+  ) {
+    throw unexpectedResponse('/job/status-summary');
+  }
+
+  return {
+    pending: data.pending as number,
+    assigned: data.assigned as number,
+    enRoute: data.enRoute as number,
+    received: data.received as number
+  };
 }
 
 function parseDrivers(data: unknown): Driver[] {
@@ -215,6 +236,10 @@ class ApiService {
   async getActiveJobCount(): Promise<number> {
     const page = await this.getJobs({ isActive: true }, { pageNumber: 1, pageSize: 1 });
     return page.totalCount;
+  }
+
+  async getJobStatusSummary(): Promise<JobStatusSummary> {
+    return parseJobStatusSummary(await this.request<unknown>('/job/status-summary'));
   }
 
   async getJobById(id: string): Promise<Job> {

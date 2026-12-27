@@ -178,6 +178,13 @@ export interface PagedResult<T> {
   totalPages: number;
 }
 
+export interface JobStatusSummary {
+  pending: number;
+  assigned: number;
+  enRoute: number;
+  received: number;
+}
+
 export interface PaginationParameters {
   pageNumber: number;
   pageSize: number;
