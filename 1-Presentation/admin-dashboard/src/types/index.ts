@@ -195,6 +195,13 @@ export interface JobFilter {
   dateTo?: string;
 }
 
+export interface JobStatusSummary {
+  pending: number;
+  assigned: number;
+  enRoute: number;
+  received: number;
+}
+
 export interface InvoiceFilter {
   status?: InvoiceStatus;
   customerId?: string;

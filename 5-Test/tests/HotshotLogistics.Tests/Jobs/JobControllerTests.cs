@@ -109,6 +109,25 @@ namespace HotshotLogistics.Tests.Jobs
             captured.IsActive.Should().BeTrue();
         }
 
+        [Fact]
+        public async Task GetJobStatusSummary_ReturnsTheRepositorySnapshot()
+        {
+            JobStatusSummaryDto expected = new()
+            {
+                Pending = 2,
+                Assigned = 3,
+                EnRoute = 5,
+                Received = 0
+            };
+            _mockJobRepository.Setup(r => r.GetJobStatusSummaryAsync(null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(expected);
+
+            ActionResult<JobStatusSummaryDto> result = await _controller.GetJobStatusSummary();
+
+            OkObjectResult okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            okResult.Value.Should().BeSameAs(expected);
+        }
+
         /// <summary>
         ///     A filter that cannot match any row is a bad request, not an empty page.
         /// </summary>

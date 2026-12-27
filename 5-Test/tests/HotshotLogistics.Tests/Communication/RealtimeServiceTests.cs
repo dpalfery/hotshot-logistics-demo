@@ -56,6 +56,18 @@ namespace HotshotLogistics.Tests.Communication
         }
 
         [Fact]
+        public async Task BroadcastJobStatusSummary_ShouldSendTheFixedSummaryToAdminsOnce()
+        {
+            JobStatusSummaryDto summary = new() { Pending = 2, Assigned = 1, EnRoute = 4, Received = 0 };
+
+            await _realtimeService.BroadcastJobStatusSummary(summary);
+
+            _mockSignalRClient.Verify(
+                x => x.SendToGroupAsync("admins", "JobStatusSummaryUpdated", summary),
+                Times.Once);
+        }
+
+        [Fact]
         public async Task BroadcastLocationUpdate_ShouldSendToJobGroup()
         {
             // Arrange

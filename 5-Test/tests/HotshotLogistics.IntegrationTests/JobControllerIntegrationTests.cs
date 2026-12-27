@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
 using HotshotLogistics.Core.Enums;
 using HotshotLogistics.Domain.DTOs;
 using HotshotLogistics.Domain.Entities;
@@ -48,6 +50,31 @@ namespace HotshotLogistics.IntegrationTests
             Assert.True(pagedResult.Items.Count() <= 10);
             Assert.Equal(1, pagedResult.PageNumber);
             Assert.Equal(10, pagedResult.PageSize);
+        }
+
+        [Fact]
+        public async Task GetJobStatusSummary_ReturnsOnlyFourCountsThatTotalAllJobs()
+        {
+            using HttpResponseMessage response = await Client.GetAsync("/api/Job/status-summary");
+
+            response.EnsureSuccessStatusCode();
+            string json = await response.Content.ReadAsStringAsync();
+            using JsonDocument document = JsonDocument.Parse(json);
+            document.RootElement.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+                "pending", "assigned", "enRoute", "received");
+
+            JobStatusSummaryDto? summary = JsonSerializer.Deserialize<JobStatusSummaryDto>(
+                json,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.NotNull(summary);
+
+            using HttpResponseMessage jobsResponse = await Client.GetAsync("/api/Job?pageNumber=1&pageSize=1");
+            jobsResponse.EnsureSuccessStatusCode();
+            PagedResult<Job>? jobs = await jobsResponse.Content.ReadFromJsonAsync<PagedResult<Job>>();
+            Assert.NotNull(jobs);
+            Assert.Equal(
+                jobs.TotalCount,
+                summary.Pending + summary.Assigned + summary.EnRoute + summary.Received);
         }
 
 

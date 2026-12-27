@@ -7,6 +7,9 @@
 /** Sent to the admin dashboard group on every job status change, as `(jobId: string, status: number)`. */
 export const JOB_STATUS_UPDATED_EVENT = 'JobStatusUpdated';
 
+/** Sent to admin dashboards after a stored job change, carrying the complete four-status summary. */
+export const JOB_STATUS_SUMMARY_UPDATED_EVENT = 'JobStatusSummaryUpdated';
+
 /** Sent to the admin dashboard group when a driver's status changes, as `(driverId: number, status: number)`. */
 export const DRIVER_STATUS_CHANGED_EVENT = 'DriverStatusChanged';
 
