@@ -1,8 +1,9 @@
 import { msalInstance } from '@/lib/providers';
 import { loginRequest } from '@/config/auth';
-import { Job, JobStatus, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
+import { Job, JobStatus, JobStatusCounts, Driver, Invoice, Customer, PagedResult, JobFilter, InvoiceFilter, PaginationParameters, InvoiceSummaryMetrics, InvoiceAgingBuckets } from '@/types';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').trim();
+const JOB_STATUS_COUNTS_ENDPOINT = '/job/summary/by-status';
 
 /**
  * Response-shape checks at the service boundary: a response that fails one is an error the
@@ -14,6 +15,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function unexpectedResponse(endpoint: string): Error {
   return new Error(`Unexpected response shape from ${endpoint}`);
+}
+
+export function parseJobStatusCounts(data: unknown): JobStatusCounts {
+  const isCount = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+  if (!isRecord(data) || !isCount(data.pending) || !isCount(data.assigned) ||
+      !isCount(data.enRoute) || !isCount(data.received)) {
+    throw unexpectedResponse(JOB_STATUS_COUNTS_ENDPOINT);
+  }
+
+  const { pending, assigned, enRoute, received } = data;
+  return { pending, assigned, enRoute, received };
 }
 
 // The API sends JobStatus as its number, in the order of the server enum
@@ -206,6 +220,10 @@ class ApiService {
 
     const query = params.toString();
     return parseJobsPage(await this.request<unknown>('/job', {}, query || undefined));
+  }
+
+  async getJobStatusCounts(signal?: AbortSignal): Promise<JobStatusCounts> {
+    return parseJobStatusCounts(await this.request<unknown>(JOB_STATUS_COUNTS_ENDPOINT, { signal }));
   }
 
   /**

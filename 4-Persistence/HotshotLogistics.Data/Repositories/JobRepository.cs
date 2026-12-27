@@ -34,6 +34,34 @@ namespace HotshotLogistics.Data.Repositories
         }
 
         /// <inheritdoc />
+        public async Task<JobStatusCounts> GetJobStatusCountsAsync(CancellationToken cancellationToken = default)
+        {
+            // Keep the status index stable throughout the scan, including concurrent status changes and inserts.
+            const string query = """
+                SELECT
+                    COALESCE(SUM(CASE WHEN Status = @Pending THEN CAST(1 AS bigint) ELSE 0 END), 0) AS Pending,
+                    COALESCE(SUM(CASE WHEN Status = @Assigned THEN CAST(1 AS bigint) ELSE 0 END), 0) AS Assigned,
+                    COALESCE(SUM(CASE WHEN Status = @EnRoute THEN CAST(1 AS bigint) ELSE 0 END), 0) AS EnRoute,
+                    COALESCE(SUM(CASE WHEN Status = @Received THEN CAST(1 AS bigint) ELSE 0 END), 0) AS Received
+                FROM Jobs WITH (TABLOCK, HOLDLOCK);
+                """;
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            command.Parameters.Add("@Pending", SqlDbType.Int).Value = (int)JobStatus.Pending;
+            command.Parameters.Add("@Assigned", SqlDbType.Int).Value = (int)JobStatus.Assigned;
+            command.Parameters.Add("@EnRoute", SqlDbType.Int).Value = (int)JobStatus.EnRoute;
+            command.Parameters.Add("@Received", SqlDbType.Int).Value = (int)JobStatus.Received;
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken);
+            await reader.ReadAsync(cancellationToken);
+            return new JobStatusCounts(
+                reader.GetInt64(reader.GetOrdinal("Pending")),
+                reader.GetInt64(reader.GetOrdinal("Assigned")),
+                reader.GetInt64(reader.GetOrdinal("EnRoute")),
+                reader.GetInt64(reader.GetOrdinal("Received")));
+        }
+
+        /// <inheritdoc />
         public async Task<Job?> GetJobByIdAsync(string id, CancellationToken cancellationToken = default)
         {
             return await GetByIdAsync(id, cancellationToken);

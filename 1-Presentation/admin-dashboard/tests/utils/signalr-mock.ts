@@ -18,6 +18,8 @@ export interface SignalRMock {
   socketUrls(): string[];
   /** Invoke a client method (for example `LocationUpdate`) as the server would. Needs an open connection. */
   invoke(target: string, ...args: unknown[]): void;
+  /** Simulate a lost transport so the real client negotiates a new connection. */
+  disconnect(): void;
 }
 
 /**
@@ -77,6 +79,12 @@ export async function mockSignalR(page: Page): Promise<SignalRMock> {
     openConnections: () => open().length,
     negotiateAuthorizations: () => [...negotiateAuthorizations],
     socketUrls: () => sockets.map(socket => socket.route.url()),
+    disconnect() {
+      for (const socket of open()) {
+        socket.closed = true;
+        socket.route.close({ code: 1011 });
+      }
+    },
     invoke(target, ...args) {
       const socket = open().at(-1);
       if (!socket) {

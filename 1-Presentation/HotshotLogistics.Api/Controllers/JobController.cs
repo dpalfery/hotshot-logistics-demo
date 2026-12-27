@@ -50,6 +50,17 @@ namespace HotshotLogistics.Api.Controllers
         }
 
         /// <summary>
+        ///     Gets the numbers of pending, assigned, en route, and received jobs from one consistent read.
+        /// </summary>
+        [HttpGet("summary/by-status")]
+        [ProducesResponseType(typeof(JobStatusCounts), StatusCodes.Status200OK)]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<JobStatusCounts>> GetJobStatusCounts(CancellationToken cancellationToken)
+        {
+            return Ok(await _jobService.GetJobStatusCountsAsync(cancellationToken));
+        }
+
+        /// <summary>
         ///     Gets all jobs with optional filtering and pagination.
         /// </summary>
         /// <param name="status">Filter by job status.</param>

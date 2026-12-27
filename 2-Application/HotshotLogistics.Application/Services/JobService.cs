@@ -18,6 +18,8 @@ namespace HotshotLogistics.Application.Services
     /// </summary>
     public class JobService : IJobService
     {
+        private static readonly SemaphoreSlim s_statusCountsBroadcast = new(1, 1);
+
         private readonly ICustomerRepository _customerRepository;
         private readonly IDriverRepository _driverRepository;
         private readonly IJobRepository _jobRepository;
@@ -129,6 +131,12 @@ namespace HotshotLogistics.Application.Services
         }
 
         /// <inheritdoc />
+        public Task<JobStatusCounts> GetJobStatusCountsAsync(CancellationToken cancellationToken = default)
+        {
+            return _jobRepository.GetJobStatusCountsAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
         public Task<PagedResult<Job>> GetJobsAsync(
             JobFilterDto? filter = null,
             PaginationParameters? pagination = null,
@@ -195,6 +203,7 @@ namespace HotshotLogistics.Application.Services
 
             if (result)
             {
+                await BroadcastStatusCountsAsync();
                 _logger.LogInformation("Job deleted successfully with ID: {JobId}", id);
             }
 
@@ -710,6 +719,27 @@ namespace HotshotLogistics.Application.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to broadcast the status of job {JobId}", jobId);
+            }
+
+            await BroadcastStatusCountsAsync();
+        }
+
+        private async Task BroadcastStatusCountsAsync()
+        {
+            // Read and publish in order so concurrent mutations cannot push an older snapshot last.
+            await s_statusCountsBroadcast.WaitAsync();
+            try
+            {
+                JobStatusCounts counts = await GetJobStatusCountsAsync();
+                await _realtimeService.BroadcastJobStatusCounts(counts);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to broadcast job status counts");
+            }
+            finally
+            {
+                s_statusCountsBroadcast.Release();
             }
         }
 

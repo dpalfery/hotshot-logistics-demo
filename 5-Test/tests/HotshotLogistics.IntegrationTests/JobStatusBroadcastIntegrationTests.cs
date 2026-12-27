@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Data;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HotshotLogistics.Application.Hubs;
 using HotshotLogistics.Contracts.Hubs;
 using HotshotLogistics.Core.Enums;
@@ -8,6 +10,7 @@ using HotshotLogistics.Domain.DTOs;
 using HotshotLogistics.Domain.Entities;
 using HotshotLogistics.Domain.ValueObjects;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HotshotLogistics.IntegrationTests
@@ -90,6 +93,83 @@ namespace HotshotLogistics.IntegrationTests
             Assert.Empty(_signalR.GroupSends);
         }
 
+        [Fact]
+        public async Task StatusSummary_MatchesStoredJobsAndIsPushedAfterAChange()
+        {
+            Job pending = await CreateJobAsync("sum-pend");
+            Job enRoute = await CreateJobAsync("sum-route");
+
+            using HttpResponseMessage transition = await PutStatusAsync(enRoute.Id, JobStatus.EnRoute);
+            transition.EnsureSuccessStatusCode();
+            Dictionary<string, long> before = await ReadAndVerifySummaryAsync();
+            Assert.True(before["pending"] > 0);
+            Assert.True(before["enRoute"] > 0);
+
+            using HttpResponseMessage existingJob = await _client.GetAsync($"/api/Job/{pending.Id}");
+            Assert.Equal(pending.Id, (await existingJob.Content.ReadFromJsonAsync<Job>())?.Id);
+
+            _signalR.Clear();
+            using HttpResponseMessage response = await PutStatusAsync(pending.Id, JobStatus.Received);
+            response.EnsureSuccessStatusCode();
+            using HttpResponseMessage updatedJob = await _client.GetAsync($"/api/Job/{pending.Id}");
+            Assert.Equal(JobStatus.Received, (await updatedJob.Content.ReadFromJsonAsync<Job>())?.Status);
+
+            Dictionary<string, long> after = await ReadAndVerifySummaryAsync();
+            Assert.True(after["received"] > 0);
+            Assert.True(after["enRoute"] > 0);
+
+            GroupSend summary = Assert.Single(_signalR.GroupSends, send => send.Method == "JobStatusCountsUpdated");
+            Assert.Equal(RealtimeGroups.Admins, summary.Group);
+            string json = JsonSerializer.Serialize(Assert.Single(summary.Args), JsonSerializerOptions.Web);
+            JobStatusCounts? pushed = JsonSerializer.Deserialize<JobStatusCounts>(json, JsonSerializerOptions.Web);
+            Assert.NotNull(pushed);
+            Assert.True(pushed.Received > 0);
+            Assert.True(pushed.EnRoute > 0);
+        }
+
+        private async Task<Dictionary<string, long>> ReadAndVerifySummaryAsync()
+        {
+            // Other test processes may share this database. Keep the independent SQL check and HTTP read stable.
+            await using SqlConnection connection = new(GetConnectionString());
+            await connection.OpenAsync();
+            await using SqlTransaction transaction = (SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable);
+            Dictionary<string, long> stored = await ReadStoredCountsAsync(connection, transaction);
+
+            using HttpRequestMessage request = new(HttpMethod.Get, "/api/Job/summary/by-status");
+            request.Headers.Add("X-Test-Role", "Driver");
+            using HttpResponseMessage response = await _client.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            var counts = await response.Content.ReadFromJsonAsync<Dictionary<string, long>>();
+            Assert.NotNull(counts);
+            Assert.Equal(new[] { "assigned", "enRoute", "pending", "received" }, counts.Keys.Order());
+            Assert.Equal(stored.OrderBy(pair => pair.Key), counts.OrderBy(pair => pair.Key));
+            return counts;
+        }
+
+        private static async Task<Dictionary<string, long>> ReadStoredCountsAsync(
+            SqlConnection connection, SqlTransaction transaction)
+        {
+            Dictionary<string, long> counts = new()
+            {
+                ["pending"] = 0, ["assigned"] = 0, ["enRoute"] = 0, ["received"] = 0
+            };
+            await using SqlCommand command = new("SELECT Status, COUNT_BIG(*) FROM Jobs WITH (TABLOCK, HOLDLOCK) GROUP BY Status",
+                connection, transaction);
+            await using SqlDataReader reader = await command.ExecuteReaderAsync();
+            long total = 0;
+            while (await reader.ReadAsync())
+            {
+                long count = reader.GetInt64(1);
+                total += count;
+                string property = JsonNamingPolicy.CamelCase.ConvertName(((JobStatus)reader.GetInt32(0)).ToString());
+                counts[property] = count;
+            }
+
+            Assert.Equal(4, counts.Count);
+            Assert.Equal(total, counts.Values.Sum());
+            return counts;
+        }
+
         private async Task<HttpResponseMessage> PutStatusAsync(string jobId, JobStatus status)
         {
             // Changing a status needs the manager or driver role; the default test identity is an admin
@@ -103,8 +183,8 @@ namespace HotshotLogistics.IntegrationTests
 
         private void VerifyAdminSendOnce(string jobId, JobStatus status)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
-            Assert.Equal(s_jobStatusUpdated, send.Method);
+            GroupSend send = Assert.Single(_signalR.GroupSends,
+                g => g.Group == RealtimeGroups.Admins && g.Method == s_jobStatusUpdated);
             Assert.Equal(new object[] { jobId, status }, send.Args);
         }
 
@@ -137,11 +217,11 @@ namespace HotshotLogistics.IntegrationTests
         private async Task<Job> CreateJobAsync(string idPrefix)
         {
             string id = $"test-{idPrefix}-{Guid.NewGuid():N}";
-            Cleanup.TrackJob(id);
             Job job = NewJob(id, JobStatus.Pending);
 
             using HttpResponseMessage response = await _client.PostAsJsonAsync("/api/Job", job);
             response.EnsureSuccessStatusCode();
+            Cleanup.TrackJob(id);
             Job? created = await response.Content.ReadFromJsonAsync<Job>();
             Assert.NotNull(created);
             return created;
