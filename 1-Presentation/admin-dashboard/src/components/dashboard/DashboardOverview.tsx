@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRealtimeSubscription } from '@/lib/useRealtimeSubscription';
@@ -8,9 +8,87 @@ import { apiService } from '@/services/api';
 import { SignalRService } from '@/services/signalr';
 import { StatCard, StatValue } from './StatCard';
 import { RecentJobs, RecentJobsState } from './RecentJobs';
+import { JobStatusCards, JobStatusSummaryState } from './JobStatusCards';
 
 export function DashboardOverview() {
   const queryClient = useQueryClient();
+  const [summaryCanLoad, setSummaryCanLoad] = useState(false);
+  const [liveSummaryError, setLiveSummaryError] = useState(false);
+  const [summaryRefreshing, setSummaryRefreshing] = useState(false);
+  const liveSummaryRevision = useRef(0);
+  const reconnectReadRevision = useRef(0);
+  const loggedSummaryError = useRef<unknown>(null);
+
+  const subscribeToJobUpdates = useCallback((service: SignalRService) => {
+    let active = true;
+    const refreshJobs = () => {
+      queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    };
+    const applyStatusSummary = (summary: Awaited<ReturnType<typeof apiService.getJobStatusSummary>>) => {
+      liveSummaryRevision.current += 1;
+      reconnectReadRevision.current += 1;
+      setLiveSummaryError(false);
+      setSummaryRefreshing(false);
+      void queryClient.cancelQueries({ queryKey: ['job-status-summary'], exact: true });
+      queryClient.setQueryData(['job-status-summary'], summary);
+    };
+    const markStatusSummaryInvalid = () => {
+      liveSummaryRevision.current += 1;
+      reconnectReadRevision.current += 1;
+      setLiveSummaryError(true);
+      setSummaryRefreshing(false);
+    };
+    const refreshStatusSummary = async () => {
+      const revision = liveSummaryRevision.current;
+      const readRevision = reconnectReadRevision.current + 1;
+      reconnectReadRevision.current = readRevision;
+      void queryClient.cancelQueries({ queryKey: ['job-status-summary'], exact: true });
+      setSummaryRefreshing(true);
+      try {
+        const summary = await apiService.getJobStatusSummary();
+        if (
+          active &&
+          liveSummaryRevision.current === revision &&
+          reconnectReadRevision.current === readRevision
+        ) {
+          setLiveSummaryError(false);
+          queryClient.setQueryData(['job-status-summary'], summary);
+        }
+      } catch (error) {
+        if (
+          active &&
+          liveSummaryRevision.current === revision &&
+          reconnectReadRevision.current === readRevision
+        ) {
+          setLiveSummaryError(true);
+        }
+        console.error('Failed to refresh job status counts after reconnect:', error);
+      } finally {
+        if (
+          active &&
+          reconnectReadRevision.current === readRevision
+        ) {
+          setSummaryRefreshing(false);
+        }
+      }
+    };
+
+    service.onJobStatusUpdated(refreshJobs);
+    service.onJobStatusCountsUpdated(applyStatusSummary, markStatusSummaryInvalid);
+    const handleReconnected = () => {
+      void refreshStatusSummary();
+    };
+    service.onReconnected(handleReconnected);
+    setSummaryCanLoad(true);
+
+    return () => {
+      active = false;
+      service.offJobStatusUpdated(refreshJobs);
+      service.offJobStatusCountsUpdated(applyStatusSummary);
+      service.offReconnected(handleReconnected);
+    };
+  }, [queryClient]);
+  const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
 
   const jobsQuery = useQuery({
     queryKey: ['jobs'],
@@ -24,6 +102,23 @@ export function DashboardOverview() {
     queryFn: () => apiService.getActiveJobCount(),
     retry: false,
   });
+
+  const jobStatusSummaryQuery = useQuery({
+    queryKey: ['job-status-summary'],
+    queryFn: () => apiService.getJobStatusSummary(),
+    enabled: summaryCanLoad || liveUpdatesFailed,
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (
+      jobStatusSummaryQuery.error &&
+      loggedSummaryError.current !== jobStatusSummaryQuery.error
+    ) {
+      loggedSummaryError.current = jobStatusSummaryQuery.error;
+      console.error('Failed to load job status counts:', jobStatusSummaryQuery.error);
+    }
+  }, [jobStatusSummaryQuery.error]);
 
   const driversQuery = useQuery({
     queryKey: ['drivers'],
@@ -60,19 +155,16 @@ export function DashboardOverview() {
   ].filter(name => name !== null);
 
   // A job status update changes the totals and the recent jobs; refetch every job query (they share the 'jobs' key prefix)
-  const subscribeToJobUpdates = useCallback((service: SignalRService) => {
-    const refreshJobs = () => {
-      queryClient.invalidateQueries({ queryKey: ['jobs'] });
-    };
-    service.onJobStatusUpdated(refreshJobs);
-    return () => service.offJobStatusUpdated(refreshJobs);
-  }, [queryClient]);
-  const liveUpdatesFailed = useRealtimeSubscription(subscribeToJobUpdates);
-
   const recentJobs: RecentJobsState = jobsQuery.isError
     ? { status: 'error' }
     : jobsQuery.data
       ? { status: 'data', jobs: jobsQuery.data.items }
+      : { status: 'loading' };
+
+  const jobStatusSummary: JobStatusSummaryState = jobStatusSummaryQuery.isError || liveSummaryError
+    ? { status: 'error' }
+    : jobStatusSummaryQuery.data
+      ? { status: 'data', summary: jobStatusSummaryQuery.data }
       : { status: 'loading' };
 
   return (
@@ -139,6 +231,8 @@ export function DashboardOverview() {
               <StatCard label="Active Drivers" initial="D" iconClassName="bg-yellow-500" testId="metric-active-drivers" stat={activeDrivers} />
               <StatCard label="Overdue Invoices" initial="O" iconClassName="bg-red-500" testId="metric-overdue-invoices" stat={overdueInvoices} />
             </div>
+
+            <JobStatusCards state={jobStatusSummary} refreshing={summaryRefreshing} />
 
             <RecentJobs state={recentJobs} />
 

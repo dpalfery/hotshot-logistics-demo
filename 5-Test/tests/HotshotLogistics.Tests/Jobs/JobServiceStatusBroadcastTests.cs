@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using FluentAssertions;
 using HotshotLogistics.Application.Services;
 using HotshotLogistics.Domain.Entities;
@@ -9,12 +10,13 @@ namespace HotshotLogistics.Tests.Jobs
     /// <summary>
     ///     Every path through <see cref="JobService" /> that changes a job's status tells the dashboard once.
     /// </summary>
-    public class JobServiceStatusBroadcastTests
+    public class JobServiceStatusBroadcastTests : IDisposable
     {
         private readonly Mock<IDriverRepository> _driverRepository = new();
         private readonly Mock<IJobRepository> _jobRepository = new();
         private readonly Mock<ILogger<JobService>> _logger = new();
         private readonly Mock<IRealtimeService> _realtimeService = new();
+        private readonly JobStatusSummaryBroadcastCoordinator _statusSummaryCoordinator = new();
         private readonly JobService _service;
 
         public JobServiceStatusBroadcastTests()
@@ -27,9 +29,20 @@ namespace HotshotLogistics.Tests.Jobs
                 .Setup(m => m.ReverseGeocodeAsync(It.IsAny<decimal>(), It.IsAny<decimal>(),
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ReverseGeocodingResult { IsValid = true });
+            _jobRepository.Setup(r => r.GetJobStatusSummaryAsync(
+                    null,
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new JobStatusSummaryDto
+                {
+                    Pending = 2,
+                    Assigned = 1,
+                    EnRoute = 1,
+                    Received = 0
+                });
 
             _service = new JobService(_jobRepository.Object, customerRepository.Object, _driverRepository.Object,
-                Mock.Of<INotificationService>(), mappingService.Object, _realtimeService.Object, _logger.Object);
+                Mock.Of<INotificationService>(), mappingService.Object, _realtimeService.Object,
+                _statusSummaryCoordinator, _logger.Object);
         }
 
         [Fact]
@@ -59,7 +72,7 @@ namespace HotshotLogistics.Tests.Jobs
         }
 
         [Fact]
-        public async Task UpdateJobAsync_WhenTheStatusIsUnchanged_BroadcastsNothing()
+        public async Task UpdateJobAsync_WhenTheStatusIsUnchanged_StillBroadcastsTheSummary()
         {
             Job stored = NewJob(JobStatus.Assigned);
             Job changes = NewJob(JobStatus.Assigned, stored.Id);
@@ -72,6 +85,8 @@ namespace HotshotLogistics.Tests.Jobs
 
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(It.IsAny<string>(), It.IsAny<JobStatus>()),
                 Times.Never);
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummary(It.IsAny<JobStatusSummaryDto>()),
+                Times.Once);
         }
 
         [Fact]
@@ -120,6 +135,8 @@ namespace HotshotLogistics.Tests.Jobs
             await act.Should().ThrowAsync<InvalidOperationException>();
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(It.IsAny<string>(), It.IsAny<JobStatus>()),
                 Times.Never);
+            _realtimeService.Verify(r => r.BroadcastJobStatusSummary(It.IsAny<JobStatusSummaryDto>()),
+                Times.Never);
         }
 
         [Fact]
@@ -145,10 +162,109 @@ namespace HotshotLogistics.Tests.Jobs
                 Times.Once);
         }
 
+        [Fact]
+        public async Task DeleteJobAsync_BroadcastsARefreshedSummary()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.DeleteJobAsync(job.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+
+            bool deleted = await _service.DeleteJobAsync(job.Id);
+
+            deleted.Should().BeTrue();
+            _realtimeService.Verify(
+                r => r.BroadcastJobStatusSummary(It.IsAny<JobStatusSummaryDto>()),
+                Times.Once);
+            _realtimeService.Verify(
+                r => r.BroadcastJobStatusUpdate(It.IsAny<string>(), It.IsAny<JobStatus>()),
+                Times.Never);
+        }
+
+        [Fact]
+        public async Task UpdateJobStatusAsync_WhenSummaryBroadcastFails_StillSendsTheJobStatusEvent()
+        {
+            Job job = NewJob(JobStatus.Pending);
+            _jobRepository.Setup(r => r.GetJobByIdAsync(job.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _jobRepository.Setup(r => r.UpdateJobAsync(job.Id, job, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(job);
+            _realtimeService.Setup(r => r.BroadcastJobStatusSummary(It.IsAny<JobStatusSummaryDto>()))
+                .ThrowsAsync(new InvalidOperationException("hub unavailable"));
+
+            Job result = await _service.UpdateJobStatusAsync(job.Id, JobStatus.EnRoute);
+
+            result.Should().BeSameAs(job);
+            _realtimeService.Verify(
+                r => r.BroadcastJobStatusUpdate(job.Id, JobStatus.EnRoute),
+                Times.Once);
+        }
+
+        [Fact]
+        public async Task JobStatusSummaryBroadcasts_AreReadAndSentInOrder()
+        {
+            TaskCompletionSource firstReadStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseFirstRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            ConcurrentQueue<int> readOrder = new();
+            ConcurrentQueue<int> sendOrder = new();
+
+            async Task<JobStatusSummaryDto> ReadSummary(int value, bool wait)
+            {
+                readOrder.Enqueue(value);
+                firstReadStarted.TrySetResult();
+                if (wait)
+                {
+                    await releaseFirstRead.Task;
+                }
+
+                return new JobStatusSummaryDto { Pending = value };
+            }
+
+            Task first = _statusSummaryCoordinator.ExecuteAsync(
+                _ => ReadSummary(1, true),
+                summary =>
+                {
+                    sendOrder.Enqueue(summary.Pending);
+                    return Task.CompletedTask;
+                },
+                CancellationToken.None);
+            await firstReadStarted.Task;
+
+            Task second = _statusSummaryCoordinator.ExecuteAsync(
+                _ => ReadSummary(2, false),
+                summary =>
+                {
+                    sendOrder.Enqueue(summary.Pending);
+                    return Task.CompletedTask;
+                },
+                CancellationToken.None);
+
+            readOrder.Should().Equal(1, 2);
+            releaseFirstRead.SetResult();
+            await Task.WhenAll(first, second);
+
+            readOrder.Should().Equal(1, 2);
+            sendOrder.Should().Equal(2);
+        }
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            _statusSummaryCoordinator.Dispose();
+        }
+
         private void VerifyBroadcastOnce(string jobId, JobStatus status)
         {
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(jobId, status), Times.Once);
             _realtimeService.Verify(r => r.BroadcastJobStatusUpdate(It.IsAny<string>(), It.IsAny<JobStatus>()),
+                Times.Once);
+            _realtimeService.Verify(
+                r => r.BroadcastJobStatusSummary(It.Is<JobStatusSummaryDto>(
+                    summary => summary.Pending == 2 &&
+                               summary.Assigned == 1 &&
+                               summary.EnRoute == 1 &&
+                               summary.Received == 0)),
                 Times.Once);
         }
 

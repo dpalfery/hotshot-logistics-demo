@@ -37,10 +37,12 @@ TanStack Query caches server state. MSAL handles Azure AD sign-in. SignalR conne
 `['job-status-summary']` TanStack cache entry rather than requesting the counts again. Before enabling the normal
 initial summary query, the overview registers its live handlers so an arriving broadcast is not missed. If the
 initial connection fails, the connection-error flag enables the query without live handlers so the dashboard
-remains usable. A live summary cancels in-flight summary query work before replacing the cache. A successful
-automatic reconnect reads the summary again. Overlapping reconnect reads carry read revisions, and live events
-advance the revisions and invalidate older HTTP work so no stale result can replace a newer reconnect result or
-live payload.
+remains usable. A live summary cancels an in-flight initial summary query before replacing the cache. A successful
+automatic reconnect reads the summary again; reconnect reads carry read revisions, and live events advance the
+live and read revisions. Together, these cancellation and revision guards prevent stale HTTP completions from
+replacing a newer reconnect result or live payload. Reconnect refreshes expose `aria-busy` while work is in
+progress. If the overview unmounts, reconnect work that was already running cannot write component state or the
+summary cache for that subscriber; the connection's shared lifecycle is managed separately across subscribers.
 
 ## Components and interfaces
 
@@ -83,8 +85,12 @@ The values come from `GET /api/Job/status/summary` on initial load and from the 
 `JobStatusCountsUpdated` payload afterward. A valid live payload updates the TanStack cache immediately without a
 count request and supersedes any in-flight summary read. If the initial SignalR connection fails, the overview still
 enables its summary query using the connection-error flag. After reconnect the overview starts a fresh summary read;
-revision guards allow overlapping reconnect reads only the latest result unless a live event supersedes them. An
-invalid live payload shows the group's error state until a later valid payload or reconnect read succeeds.
+revision guards allow overlapping reconnect reads only the latest result unless a live event supersedes them. The
+status-card group exposes that refresh as `aria-busy=true` without clearing existing data and returns to
+`aria-busy=false` when the latest refresh ends or a live payload supersedes it. Cancellation and revision checks
+protect initial, reconnect, and live work from each other. An unmounted overview ignores a reconnect completion:
+that work cannot update component state or repopulate its `['job-status-summary']` cache entry. An invalid live
+payload shows the group's error state until a later valid payload or reconnect read succeeds.
 
 ## Testing strategy
 

@@ -284,6 +284,57 @@ namespace HotshotLogistics.Tests.Jobs
             count.Should().Be(2);
         }
 
+        [DatabaseFact]
+        public async Task GetJobStatusSummaryAsync_ForOwnedJobs_ReturnsEveryStatusAndZero()
+        {
+            await CreateTestJobsAsync();
+            Job received = new()
+            {
+                Id = Guid.NewGuid().ToString(),
+                CustomerId = _customerId,
+                Title = $"Received {_customerId}",
+                PickupLocation = new Location { Address = "1 Summary St" },
+                DeliveryLocation = new Location { Address = "2 Summary Ave" },
+                Status = JobStatus.Received,
+                Priority = JobPriority.Medium,
+                Amount = 100m,
+                EstimatedDeliveryTime = DateTime.UtcNow.AddHours(4),
+                ScheduledPickupTime = DateTime.UtcNow.AddHours(1),
+                Pricing = new PricingDetails { TotalAmount = 100m }
+            };
+            _cleanup.TrackJob(received.Id);
+            await _jobRepository.CreateJobAsync(received);
+            Job enRoute = new()
+            {
+                Id = Guid.NewGuid().ToString(),
+                CustomerId = _customerId,
+                Title = $"En route {_customerId}",
+                PickupLocation = new Location { Address = "3 Summary St" },
+                DeliveryLocation = new Location { Address = "4 Summary Ave" },
+                Status = JobStatus.EnRoute,
+                Priority = JobPriority.Medium,
+                Amount = 100m,
+                EstimatedDeliveryTime = DateTime.UtcNow.AddHours(4),
+                ScheduledPickupTime = DateTime.UtcNow.AddHours(1),
+                Pricing = new PricingDetails { TotalAmount = 100m }
+            };
+            _cleanup.TrackJob(enRoute.Id);
+            await _jobRepository.CreateJobAsync(enRoute);
+
+            JobStatusSummaryDto summary = await _jobRepository.GetJobStatusSummaryAsync(
+                new JobFilterDto
+                {
+                    CustomerId = _customerId,
+                    StatusList = [JobStatus.Pending, JobStatus.EnRoute, JobStatus.Received]
+                });
+
+            summary.Pending.Should().Be(2);
+            summary.Assigned.Should().Be(0);
+            summary.EnRoute.Should().Be(1);
+            summary.Received.Should().Be(1);
+            (summary.Pending + summary.Assigned + summary.EnRoute + summary.Received).Should().Be(4);
+        }
+
         /// <summary>
         ///     Tests that filtering by multiple statuses works correctly.
         /// </summary>

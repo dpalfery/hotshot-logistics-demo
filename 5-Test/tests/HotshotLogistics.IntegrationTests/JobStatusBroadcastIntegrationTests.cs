@@ -20,6 +20,7 @@ namespace HotshotLogistics.IntegrationTests
     public class JobStatusBroadcastIntegrationTests : IntegrationTestBase
     {
         private const string s_jobStatusUpdated = "JobStatusUpdated";
+        private const string s_jobStatusCountsUpdated = "JobStatusCountsUpdated";
 
         private readonly HttpClient _client;
         private readonly RecordingSignalRClient _signalR = new();
@@ -34,9 +35,10 @@ namespace HotshotLogistics.IntegrationTests
         [Fact]
         public async Task CreateJob_SendsThePendingStatusToTheAdminsGroupOnce()
         {
+            JobStatusSummaryDto before = await ReadSummaryAsync();
             Job job = await CreateJobAsync("bc-create");
 
-            VerifyAdminSendOnce(job.Id, JobStatus.Pending);
+            VerifyAdminSends(job.Id, JobStatus.Pending, Adjust(before, JobStatus.Pending, 1));
         }
 
         [Fact]
@@ -44,12 +46,16 @@ namespace HotshotLogistics.IntegrationTests
         {
             Job job = await CreateJobAsync("bc-update");
             _signalR.Clear();
+            JobStatusSummaryDto before = await ReadSummaryAsync();
             Job changes = NewJob(job.Id, JobStatus.EnRoute);
 
             using HttpResponseMessage response = await _client.PutAsJsonAsync($"/api/Job/{job.Id}", changes);
 
             response.EnsureSuccessStatusCode();
-            VerifyAdminSendOnce(job.Id, JobStatus.EnRoute);
+            VerifyAdminSends(
+                job.Id,
+                JobStatus.EnRoute,
+                Adjust(Adjust(before, JobStatus.Pending, -1), JobStatus.EnRoute, 1));
         }
 
         [Fact]
@@ -58,12 +64,16 @@ namespace HotshotLogistics.IntegrationTests
             Job job = await CreateJobAsync("bc-assign");
             int driverId = await CreateDriverAsync();
             _signalR.Clear();
+            JobStatusSummaryDto before = await ReadSummaryAsync();
 
             using HttpResponseMessage response = await _client.PostAsJsonAsync(
                 $"/api/Job/{job.Id}/assign-driver", new { driverId });
 
             response.EnsureSuccessStatusCode();
-            VerifyAdminSendOnce(job.Id, JobStatus.Assigned);
+            VerifyAdminSends(
+                job.Id,
+                JobStatus.Assigned,
+                Adjust(Adjust(before, JobStatus.Pending, -1), JobStatus.Assigned, 1));
         }
 
         [Theory]
@@ -73,11 +83,15 @@ namespace HotshotLogistics.IntegrationTests
         {
             Job job = await CreateJobAsync("bc-status");
             _signalR.Clear();
+            JobStatusSummaryDto before = await ReadSummaryAsync();
 
             using HttpResponseMessage response = await PutStatusAsync(job.Id, status);
 
             response.EnsureSuccessStatusCode();
-            VerifyAdminSendOnce(job.Id, status);
+            VerifyAdminSends(
+                job.Id,
+                status,
+                Adjust(Adjust(before, JobStatus.Pending, -1), status, 1));
         }
 
         [Fact]
@@ -101,11 +115,43 @@ namespace HotshotLogistics.IntegrationTests
             return await _client.SendAsync(request);
         }
 
-        private void VerifyAdminSendOnce(string jobId, JobStatus status)
+        private void VerifyAdminSends(
+            string jobId,
+            JobStatus status,
+            JobStatusSummaryDto expectedSummary)
         {
-            GroupSend send = Assert.Single(_signalR.GroupSends, g => g.Group == RealtimeGroups.Admins);
-            Assert.Equal(s_jobStatusUpdated, send.Method);
-            Assert.Equal(new object[] { jobId, status }, send.Args);
+            GroupSend statusSend = Assert.Single(
+                _signalR.GroupSends,
+                send => send.Group == RealtimeGroups.Admins && send.Method == s_jobStatusUpdated);
+            Assert.Equal(new object[] { jobId, status }, statusSend.Args);
+
+            GroupSend summarySend = Assert.Single(
+                _signalR.GroupSends,
+                send => send.Group == RealtimeGroups.Admins && send.Method == s_jobStatusCountsUpdated);
+            JobStatusSummaryDto broadcast = Assert.IsType<JobStatusSummaryDto>(Assert.Single(summarySend.Args));
+            Assert.Equal(expectedSummary, broadcast);
+        }
+
+        private async Task<JobStatusSummaryDto> ReadSummaryAsync()
+        {
+            JobStatusSummaryDto? summary = await _client.GetFromJsonAsync<JobStatusSummaryDto>(
+                "/api/Job/status/summary");
+            return Assert.IsType<JobStatusSummaryDto>(summary);
+        }
+
+        private static JobStatusSummaryDto Adjust(
+            JobStatusSummaryDto summary,
+            JobStatus status,
+            int delta)
+        {
+            return status switch
+            {
+                JobStatus.Pending => summary with { Pending = summary.Pending + delta },
+                JobStatus.Assigned => summary with { Assigned = summary.Assigned + delta },
+                JobStatus.EnRoute => summary with { EnRoute = summary.EnRoute + delta },
+                JobStatus.Received => summary with { Received = summary.Received + delta },
+                _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
+            };
         }
 
         private async Task<int> CreateDriverAsync()
