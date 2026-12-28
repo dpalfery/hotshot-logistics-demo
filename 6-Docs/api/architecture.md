@@ -6,9 +6,10 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-12-27
 code-refs:
   - JobController
+  - JobStatusSummaryBroadcastCoordinator
   - TestAuthHandler
   - DomainExceptionHandler
   - CorrelationIdMiddleware
@@ -61,6 +62,25 @@ Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and com
 Controller request and response types are `sealed record` types with `init` properties under `Models/` (namespace
 `HotshotLogistics.Api.Models`); shared DTOs live in Domain. Persistence uses native ADO.NET. See the
 [data access layer coding standard](../standards/data-access-layer/data-access-layer.standards.md).
+
+### Job status summary
+
+`GET /api/Job/status/summary` (two literal path segments) requires the `ManagerOrAdmin` policy and returns only this fixed
+response shape:
+
+```json
+{
+  "pending": 0,
+  "assigned": 0,
+  "enRoute": 0,
+  "received": 0
+}
+```
+
+`JobStatusSummaryDto` is shared by the HTTP response and realtime update. The controller returns the
+repository's same-moment snapshot: `JobRepository` reads the `Jobs` table once with one conditional-aggregate
+statement and returns all four named counts, including zeroes. The endpoint does not return job records or a
+paginated result.
 
 ## Error handling
 
@@ -128,3 +148,13 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+After a persisted job operation that can change the status counts, `JobService` obtains a fresh
+`JobStatusSummaryDto` and calls `IRealtimeService.BroadcastJobStatusSummary`. Aggregate reads run
+concurrently in the singleton `JobStatusSummaryBroadcastCoordinator`; it serializes only the broadcast and drops a
+superseded request, so the latest aggregate remains the last one broadcast. `RealtimeService` sends the full
+summary to the `admins` group as `JobStatusCountsUpdated(summary)`. This applies to creation, successful deletion,
+an update that changes status, driver assignment, and status updates. Creation and status changes also send the
+existing `JobStatusUpdated(jobId, status)` event to the admin dashboard and clients tracking the job; successful
+deletion sends only the summary event. All broadcasts happen after the database operation; failures are logged and
+do not reverse the saved job change.
