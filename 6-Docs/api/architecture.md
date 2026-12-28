@@ -6,9 +6,10 @@ status: current
 component: Api
 source-root: 1-Presentation/HotshotLogistics.Api
 owner: unassigned
-last-reviewed: 2026-11-14
+last-reviewed: 2026-12-27
 code-refs:
   - JobController
+  - JobStatusSummaryBroadcastCoordinator
   - TestAuthHandler
   - DomainExceptionHandler
   - CorrelationIdMiddleware
@@ -61,6 +62,26 @@ Authorization policies include `Admin`, `Manager`, `Driver`, `Customer`, and com
 Controller request and response types are `sealed record` types with `init` properties under `Models/` (namespace
 `HotshotLogistics.Api.Models`); shared DTOs live in Domain. Persistence uses native ADO.NET. See the
 [data access layer coding standard](../standards/data-access-layer/data-access-layer.standards.md).
+
+### Job status summary
+
+`GET /api/Job/status/summary` (two literal path segments) requires the `ManagerOrAdmin` policy and returns only this fixed
+response shape:
+
+```json
+{
+  "pending": 0,
+  "assigned": 0,
+  "enRoute": 0,
+  "received": 0
+}
+```
+
+`JobStatusSummaryDto` is shared by the HTTP response and realtime update. The controller returns the
+repository's same-moment snapshot: `JobRepository` reads the `Jobs` table once with one conditional-aggregate
+statement and returns all four named counts, including zeroes. The aggregate fails closed if any stored `Jobs` row
+has a `NULL` status or a status outside the four enum values, so a four-count snapshot is never returned when it
+would silently omit rows. The endpoint does not return job records or a paginated result.
 
 ## Error handling
 
@@ -128,3 +149,20 @@ sends `JobStatusUpdated(jobId, status)` to `admins` and to `job-{jobId}`. The ch
 a send failure is logged as a warning and does not fail the request. `ISignalRClientWrapper` finds the typed client method
 by name through reflection, so `RealtimeBroadcastWireTests` runs the real hub context to prove the name and arguments
 reach the group.
+
+Every successful persisted job operation that can change the status counts requests a fresh
+`JobStatusSummaryDto` for a possible `JobStatusCountsUpdated(summary)` broadcast to the `admins` group. This
+includes creation, successful deletion, driver assignment, status updates, and every successful full-job update. A
+full-job update requests the summary even when the old and new statuses observed by that request match, preventing
+a concurrent stale write from silently skipping the count event. When an update path also sends
+`JobStatusUpdated(jobId, status)`, that event is awaited first; the summary read and broadcast begin afterward.
+
+The singleton `JobStatusSummaryBroadcastCoordinator` reads a current summary and coordinates its broadcast with
+newer requests. Aggregate reads can run concurrently, broadcasts are serialized, and a snapshot from a superseded
+request is intentionally dropped before broadcast. Consequently, not every successful count-affecting operation
+necessarily emits a summary: every one requests a snapshot, while superseded requests are suppressed so an older
+snapshot cannot be sent last. Creation and status-changing paths also send the existing
+`JobStatusUpdated(jobId, status)` event to the admin dashboard and clients tracking the job; successful deletion
+does not request that event. All broadcast work happens after the database operation, and failures are logged
+without reversing the saved job change. On the admin client, cancellation and live/read revisions protect initial,
+reconnect, and live races from allowing stale HTTP work to replace a newer snapshot.

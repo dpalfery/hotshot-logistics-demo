@@ -248,6 +248,59 @@ namespace HotshotLogistics.Data.Repositories
             return (int)await command.ExecuteScalarAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task<JobStatusSummaryDto> GetJobStatusSummaryAsync(
+            JobFilterDto? filter = null,
+            CancellationToken cancellationToken = default)
+        {
+            (string whereClause, IReadOnlyList<SqlParameter> parameters) = BuildWhereClause(filter);
+            string query = $@"
+                SELECT
+                    COUNT(CASE WHEN Status = @PendingStatus THEN 1 END) AS Pending,
+                    COUNT(CASE WHEN Status = @AssignedStatus THEN 1 END) AS Assigned,
+                    COUNT(CASE WHEN Status = @EnRouteStatus THEN 1 END) AS EnRoute,
+                    COUNT(CASE WHEN Status = @ReceivedStatus THEN 1 END) AS Received,
+                    COUNT(CASE
+                        WHEN Status IS NULL OR Status NOT IN (
+                            @PendingStatus,
+                            @AssignedStatus,
+                            @EnRouteStatus,
+                            @ReceivedStatus)
+                        THEN 1
+                    END) AS Unclassified
+                FROM {GetTableName()}
+                {whereClause}";
+
+            await using SqlConnection connection = await ConnectionFactory.OpenConnectionAsync(cancellationToken);
+            await using SqlCommand command = new(query, connection);
+            AddParametersToCommand(command, parameters);
+            command.Parameters.AddWithValue("@PendingStatus", (int)JobStatus.Pending);
+            command.Parameters.AddWithValue("@AssignedStatus", (int)JobStatus.Assigned);
+            command.Parameters.AddWithValue("@EnRouteStatus", (int)JobStatus.EnRoute);
+            command.Parameters.AddWithValue("@ReceivedStatus", (int)JobStatus.Received);
+
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                throw new InvalidOperationException("The job status summary query returned no row.");
+            }
+
+            int unclassified = reader.GetInt32(reader.GetOrdinal("Unclassified"));
+            if (unclassified > 0)
+            {
+                throw new InvalidOperationException(
+                    $"The Jobs table contains {unclassified} rows with an unclassified status.");
+            }
+
+            return new JobStatusSummaryDto
+            {
+                Pending = reader.GetInt32(reader.GetOrdinal("Pending")),
+                Assigned = reader.GetInt32(reader.GetOrdinal("Assigned")),
+                EnRoute = reader.GetInt32(reader.GetOrdinal("EnRoute")),
+                Received = reader.GetInt32(reader.GetOrdinal("Received"))
+            };
+        }
+
         public async Task<IEnumerable<Job>> GetByDriverIdAsync(int driverId,
             CancellationToken cancellationToken = default)
         {
